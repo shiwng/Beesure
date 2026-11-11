@@ -44,7 +44,9 @@ __all__ = ["soft_target_cross_entropy"]
 class _SoftTargetCE(torch.autograd.Function):
     """Forward: per-row soft-target CE. Backward: paper Eq 9 student gradient g
     (no_grad) + exact teacher gradient. Reduction/masking are applied by the
-    caller so ordinary autograd handles their scaling."""
+    caller so ordinary autograd handles their scaling. First-order only:
+    first-order only: double-backward attempts fail (autograd requires-grad
+    error; documented v0 limitation, pinned by test)."""
 
     @staticmethod
     def forward(ctx, z_S, z_T, dim):
@@ -62,6 +64,7 @@ class _SoftTargetCE(torch.autograd.Function):
         return per_row
 
     @staticmethod
+    @torch.autograd.function.once_differentiable
     def backward(ctx, grad_out):
         z_S, z_T = ctx.saved_tensors
         dim = ctx.dim

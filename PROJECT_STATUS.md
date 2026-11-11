@@ -1,7 +1,7 @@
 # PROJECT STATUS — RobustSoftmax
 
-Last updated: 2026-11-11 (P2 execution).
-Current phase: **P2 — Core Implementation (complete pending independent-audit integration)**.
+Last updated: 2026-11-11 (P3 execution — verification & reliability engineering).
+Current phase: **P3 — COMPLETE WITH LIMITATIONS** (final independent audit verdict; limitations = documented bf16 envelopes, inherited dead-row cancellation, fp16 rejection, Windows/CUDA untested).
 
 ## Milestone tracker (mission §15 — statuses evidence-backed, no invented percentages)
 
@@ -67,3 +67,25 @@ Current phase: **P2 — Core Implementation (complete pending independent-audit 
 | P2-M12 integration & acceptance | VERIFIED | 74/74 (tests + doctests) green with -W error; packaging clean; P3 handoff: docs/p3-handoff.md |
 
 Commit trail: d06cda4 (P1 baseline) → 3a16cef (P2 implementation) → docs/review fixes.
+
+
+---
+
+# P3 MILESTONE TRACKER (all evidence-backed; agent reports in docs/agent-reports/)
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| P3-M0/M1 inspection + baseline | VERIFIED | docs/p3-baseline.md: 74/74 at 398f57e, clean tree, MPS built+available |
+| P3-M2 mathematical derivation | VERIFIED | docs/p3-mathematical-properties.md (exact/approximate status per claim) |
+| P3-M3 agent reviews | VERIFIED | 4 agents (math lead, numerical auditor, autograd specialist, test-quality auditor); reports archived; findings = ledger P3-1..P3-8 |
+| P3-M4 property tests | VERIFIED | tests/property/test_generated.py: 1865 deterministic cases, seeded, bounded |
+| P3-M5 adversarial corpus | VERIFIED | tests/numerical/test_adversarial.py: measured cliffs (archived+validated), families B-Z |
+| P3-M6 autograd verification | VERIFIED | upstream-grad contracts (none/sum/mean x rank/dim), aliasing vs distinct leaves, double-backward characterization |
+| P3-M7 dtype/API contract | VERIFIED | mixed-dtype rejected; fp16 policy tested; docs/api-contract.md updated |
+| P3-M8 backend matrix | VERIFIED | tests/backend/test_mps.py 7/7; docs/p3-dtype-backend-matrix.md (MPS fp64 = torch limitation) |
+| P3-M9 optimizer experiment | VERIFIED | examples/optimizer_interaction.py: native loss/grad bitwise 0 at m=26.6 vs robust 1.15e-12/1.4e-11; 2 negative parameterizations honestly recorded |
+| P3-M10 traceability | VERIFIED | docs/edge-case-matrix.md + p3-mathematical-properties.md (claim -> test mapping) |
+| P3-M11 fixes + regression | VERIFIED | docs/p3-defect-ledger.md: 1 High fixed, 15 findings dispositioned, each with regression |
+| P3-M12 independent final review | VERIFIED | Agent 12: P3 COMPLETE WITH LIMITATIONS; 3 flagship claims probe-verified |
+| P3-M13 final validation | VERIFIED | 1969 passed + 8 skipped with -W error incl. doctests; pip check; compileall; 4 examples exit 0 |
+| P3-M14 P4 handoff | VERIFIED | docs/p3-handoff.md (performance baseline + deferred optimization tasks) |
