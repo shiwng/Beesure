@@ -1,0 +1,13 @@
+torch 2.15.0, CPU, fp32, median of 20 (after 5 warm-up)
+
+           shape                           op  native ms  robust ms   ratio
+      (128,1000)              hard CE fwd+bwd      0.151      0.558    3.70
+      (128,1000)              log_softmax fwd      0.039      0.288    7.48
+      (128,1000)       soft-target CE fwd+bwd      0.192      1.355    7.07
+                 soft-target grad |err| vs fp64             7.324e-14
+
+      (32,50000)              hard CE fwd+bwd      0.842      3.181    3.78
+      (32,50000)              log_softmax fwd      0.367      1.687    4.60
+      (32,50000)       soft-target CE fwd+bwd      1.441     10.731    7.45
+                 soft-target grad |err| vs fp64             7.411e-14
+

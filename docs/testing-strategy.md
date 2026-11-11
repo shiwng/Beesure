@@ -58,7 +58,7 @@ P16. Overflow robustness (RISK-011): backward with upstream gradient magnitudes 
 - **Extreme-δ NaN regression (row 31/RISK-012, measured)**: z_T=[0,−0.1,−120,−120], q=[.25,.25,.30,.20] — UNGUARDED Eq 9 asserted to produce NaN grads (repro, red if guard removed); GUARDED → finite == fp64 ref [−0.5238, −0.4737, −1, −1]. Plus **RISK-013 regression**: any p=0 slot with q>0 → library gradient finite even though a live `s = log(q)−log(p)` implementation NaNs (asserts the no_grad/custom-VJP derivation of s).
 - **Non-finite input contract (row 2 contrast, measured)**: [0,+inf,0] / [0,nan,0] → ValueError; documented torch contrast: silent all-NaN fwd+grad.
 - **Underflow limit (measured)**: fixed-style L = log1p(s): fp32 m ∈ {100, 103} → L ≈ s (denormal-safe), m ∈ {104, 200} → exactly 0 loss+grad; fp64 nonzero ≤ 745, 0 at 746; per-backend margins pinned in T2.6.
-- **Temperature identity (row 21, measured)**: fp64 grad == (p−q)/T ≤ 1e-15 at T ∈ {1,2,4}; effective |g|₁ ratio ≈ 1/T² with ~10% tol in the near-uniform regime.
+- **Temperature identity (row 21, measured)**: fp64 grad == (q−p)/T ≤ 1e-15 at T ∈ {1,2,4}; effective |g|₁ ratio ≈ 1/T² with ~10% tol in the near-uniform regime.
 - **Invalid-target contract (row 25 contrast, measured)**: target −1 and target K → ValueError; torch contrast: CPU `IndexError: Target … is out of bounds.`
 - **bf16 Eq 9 accuracy (measured)**: δ = ±0.5 and ±20 → finite, Σu within 8·ulp, max err vs fp64 ≤ 2e-3 (measured 1.4e-3 / 6.2e-4).
 - K=1; K=2; large-K (vocabulary-scale 100k classes, fp32, smoke + zero-sum).

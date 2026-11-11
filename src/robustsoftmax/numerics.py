@@ -1,0 +1,103 @@
+"""Shared numerical primitives and validation for RobustSoftmax.
+
+Every helper here has at least two callers across hard_target.py and
+soft_target.py. The stability rules encoded below come from the paper's
+erratum (arXiv:2610.31642v3, p.9) and docs/mathematical-foundations.md:
+
+  * log1p(s), never softplus(log s) / log(1+s)  (RISK-001)
+  * the argmax/target slot becomes an exact constant 0 (zero-sum by construction)
+  * validation rejects NaN/+inf up front and all-(−inf) rows (RISK-003)
+"""
+import torch
+import torch.nn.functional as F
+
+__all__ = []
+
+SUPPORTED_FLOAT_DTYPES = (torch.float64, torch.float32, torch.bfloat16)
+
+
+def check_float(z, name):
+    """Floating dtype in the supported set; explicit fp16 rejection (ratified v0 default)."""
+    if not torch.is_floating_point(z):
+        raise TypeError(f"{name} must be a floating-point tensor, got {z.dtype}")
+    if z.dtype not in SUPPORTED_FLOAT_DTYPES:
+        raise NotImplementedError(
+            f"{name}: dtype {z.dtype} is not supported. Supported: float64, float32, bfloat16. "
+            "float16 is rejected in v0 because 1e-8-scale logit differences quantize to zero in fp16."
+        )
+
+
+def validate_logits(z, name):
+    """Reject NaN and +inf anywhere; -inf is allowed (acts as an excluded class)."""
+    check_float(z, name)
+    bad = torch.isnan(z) | torch.isposinf(z)
+    if bool(bad.any()):
+        where = bad.nonzero()[0].tolist()
+        raise ValueError(
+            f"{name} contains NaN or +inf at flat index {where}. "
+            "NaN/+inf are rejected; -inf is allowed and acts as an excluded class."
+        )
+
+
+def normalize_dim(dim, rank):
+    d = dim + rank if dim < 0 else dim
+    if not (0 <= d < rank):
+        raise ValueError(f"dim={dim} is out of range for a rank-{rank} tensor")
+    return d
+
+
+def check_mask(mask, z, name="mask"):
+    """Boolean mask, broadcastable to z's shape. True = valid, False = excluded."""
+    if mask.dtype != torch.bool:
+        raise TypeError(f"{name} must be a boolean tensor, got {mask.dtype}")
+    try:
+        torch.broadcast_shapes(tuple(mask.shape), tuple(z.shape))
+    except RuntimeError as e:
+        raise ValueError(f"{name} shape {tuple(mask.shape)} cannot broadcast to logits shape {tuple(z.shape)}") from e
+    return mask
+
+
+def check_all_neg_inf_rows(z, dim, name="logits"):
+    """A row where every logit is -inf has no defined softmax (RISK-003): reject."""
+    all_neg = bool((z == float("-inf")).all(dim=dim).any())
+    if all_neg:
+        raise ValueError(
+            f"{name} contains at least one row where every entry is -inf "
+            "(possibly via masking). Softmax is undefined there; exclude the row or provide finite logits."
+        )
+
+
+def reduce_rows(per_row, reduction, valid):
+    """Reduction over per-row losses. valid: bool tensor broadcastable to per_row, or None.
+
+    'mean' over zero valid rows raises (undefined); 'sum' over zero rows is 0.
+    """
+    if reduction == "none":
+        return per_row if valid is None else per_row * valid.to(per_row.dtype)
+    if reduction == "sum":
+        return per_row.sum() if valid is None else (per_row * valid.to(per_row.dtype)).sum()
+    if reduction == "mean":
+        if valid is None:
+            return per_row.mean()
+        n = int(valid.sum())
+        if n == 0:
+            raise ValueError("reduction='mean' with zero valid rows is undefined; use reduction='sum' (which gives 0)")
+        return (per_row * valid.to(per_row.dtype)).sum() / n
+    raise ValueError(f"reduction must be one of 'none', 'sum', 'mean'; got {reduction!r}")
+
+
+def log_softmax_core(z, dim):
+    """Paper Eq 5 log-softmax: argmax slot exact constant 0, log1p of non-max exponentials.
+
+    Assumes validate_logits + check_all_neg_inf_rows have run, so z is finite-or-(-inf)
+    with at least one finite entry per row: z - z_max never produces NaN, exp never
+    overflows, and log1p's argument s >= 0 (s = 0 -> derivative 1, the erratum-safe path).
+    """
+    i_max = torch.argmax(z, dim=dim, keepdim=True)
+    z_max = torch.take_along_dim(z, i_max, dim=dim)
+    is_max = torch.zeros_like(z, dtype=torch.bool)
+    is_max.scatter_(dim, i_max, True)
+    zero = torch.zeros((), dtype=z.dtype, device=z.device)
+    shifted = torch.where(is_max, zero, z - z_max)          # exact 0 at the argmax slot
+    s = torch.where(is_max, zero, torch.exp(shifted)).sum(dim=dim, keepdim=True)
+    return shifted - torch.log1p(s)

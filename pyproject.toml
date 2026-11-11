@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robustsoftmax"
+version = "0.1.0"
+description = "Numerically robust softmax, log-softmax, and cross-entropy for PyTorch (fixes Softmax Collapse and Softmax Cancellation; arXiv:2610.31642)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
