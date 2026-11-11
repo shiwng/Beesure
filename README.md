@@ -2,9 +2,9 @@
 
 Numerically robust `softmax`, `log_softmax`, and cross-entropy for PyTorch — implementing the fixes from Google DeepMind's paper **"A Fix for Softmax and Cross-Entropy"** (Barron, Gnanapragasam, Tschannen; arXiv:2610.31642v3).
 
-## Status: P2 COMPLETE — working v0.1.0 (reference implementation)
+## Status: v0.1.0 release candidate (P5)
 
-The four operations are implemented, tested (61/61 tests green, `gradcheck`-verified), and installable:
+All four operations are implemented, tested (**1,974 tests + 4 doctests** green with warnings-as-errors, `gradcheck`-verified, MPS matrix), and installable:
 
 ## Installation
 
@@ -23,7 +23,7 @@ import torch, robustsoftmax as rs
 
 z = torch.tensor([9.0, -9.0, -9.0])            # target class dominates by ~17 nats
 
-p = rs.softmax(z)                               # probabilities: [1.0, 1.523e-08, 1.523e-08]
+p = rs.softmax(z)                               # probabilities: [0.99999994, 1.523e-08, 1.523e-08]
 lp = rs.log_softmax(z)                          # target log-prob -3.046e-08 (native: exactly 0.0)
 loss = rs.cross_entropy(z, torch.tensor(0))     # 3.046e-08 (native: exactly 0.0)
 
@@ -65,7 +65,7 @@ Known limitations are disclosed in `docs/known-limitations.md` (e.g. reference i
 
 The fixes compute everything in log space (`log1p`/`expm1`/softplus, max excluded from the log-sum-exp) with zero-sum gradients **by construction**, in the input's native precision — no fp64 upcasting.
 
-## Planned API (P2)
+## Public API (v0.1.0)
 
 ```python
 import robustsoftmax as rs

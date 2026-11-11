@@ -1,7 +1,7 @@
 # PROJECT STATUS — RobustSoftmax
 
-Last updated: 2026-11-11 (P3 execution — verification & reliability engineering).
-Current phase: **P3 — COMPLETE WITH LIMITATIONS** (final independent audit verdict; limitations = documented bf16 envelopes, inherited dead-row cancellation, fp16 rejection, Windows/CUDA untested).
+Last updated: 2026-11-11 (P5 execution — productization & release readiness).
+Current phase: **P5 — NOT RELEASE READY (one rebuild away)**: all engineering gates pass; the sole release blocker is the LICENSE decision, which requires owner authorization (options presented: MIT recommended / Apache-2.0 / BSD-3; deliberately not chosen for the owner per mission M2).
 
 ## Milestone tracker (mission §15 — statuses evidence-backed, no invented percentages)
 
@@ -39,6 +39,8 @@ Current phase: **P3 — COMPLETE WITH LIMITATIONS** (final independent audit ver
 | 7–8 | egm implementation-readiness / comprehension review (R9) | PENDING after Auditor |
 
 ## Known blockers / open questions
+
+- **RELEASE BLOCKER: license decision** — no LICENSE file ships (correctly documented, not silently closed); publication must wait for the owner's choice. Everything else is release-grade (P5-M15 independent audit).
 
 1. ~~torch wheel for Python 3.15~~ RESOLVED: torch 2.15.0 cp315 wheel installed cleanly. Packaging still needs a supported-Python matrix decision (P2 T2.0).
 2. Research agents 1/3/4 exceeded the plan's quota limit mid-task; their critical scopes were completed by the orchestrator and are documented in the R2/R3/R5 rows above. Nothing claimed as agent output was produced by the orchestrator without attribution.

@@ -12,7 +12,7 @@ All notable changes to RobustSoftmax. This project started as a verified impleme
 - Masking semantics (class masks for softmax-family, row masks for CE ops), documented reductions, input validation (NaN/+inf rejected; −inf as excluded class; all-(−inf) rows rejected), dtype policy (fp64/fp32/bf16; fp16 rejected), no hidden promotion.
 
 ### Verified (P3)
-- 1,969-test suite + doctests green with warnings-as-errors; 1,865-case deterministic property matrix; adversarial corpus (measured precision-cliff transitions, dead rows, ties, underflow, aliasing, upstream-gradient contracts); Apple Silicon MPS matrix (fp32/bf16); three flagship probes independently re-executed.
+- 1,974-test suite + 4 doctests green with warnings-as-errors (1,970 passed + 8 device-gated skips); 1,865-case deterministic property matrix; adversarial corpus (measured precision-cliff transitions, dead rows, ties, underflow, aliasing, upstream-gradient contracts); Apple Silicon MPS matrix (fp32/bf16); three flagship probes independently re-executed.
 
 ### Performance (P4)
 - Layout-aware core, ctx probability save, and a scalar LSE gate: worst-case soft-target overhead vs native reduced from 34.8× to 7.8× (rank-3 dim=0); 4.12× self-speedup on that workload; ~1.5× broadly on soft-target CE. torch.compile investigated and documented (works, exact parity, slower at measured shapes — not a default path). No custom kernels (no supported route on Apple Silicon).
