@@ -59,19 +59,21 @@ class _SoftTargetCE(torch.autograd.Function):
             # between the two evaluations (P3 math-verification Finding 1).
             p = torch.exp(log_softmax_core(z_T, dim))
             per_row = -(p * log_q).sum(dim=dim)
-        ctx.save_for_backward(z_S, z_T)
+        # P4 OPT-2: save the forward's probability tensors so the backward skips two
+        # log_softmax chains + two exps. Memory cost: 2 extra input-sized tensors
+        # (measured trade-off in docs/p4-optimization-decisions.md).
+        ctx.save_for_backward(z_S, z_T, p, log_q)
         ctx.dim = dim
         return per_row
 
     @staticmethod
     @torch.autograd.function.once_differentiable
     def backward(ctx, grad_out):
-        z_S, z_T = ctx.saved_tensors
+        z_S, z_T, p, log_q = ctx.saved_tensors
         dim = ctx.dim
         with torch.no_grad():                      # RISK-013: no live autograd here
-            log_q = log_softmax_core(z_S, dim)
+            z_S, z_T, p, log_q = ctx.saved_tensors
             q = torch.exp(log_q)
-            p = torch.exp(log_softmax_core(z_T, dim))   # shared evaluation (Finding 1)
             delta = z_S - z_T
             d = delta - (p * delta).sum(dim=dim, keepdim=True)
             w = p > 0
@@ -82,11 +84,18 @@ class _SoftTargetCE(torch.autograd.Function):
             A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)
             # Per-row interior (row 31): log1p(A) is the relative-precision path (near-equality
             # regime); the zero-weight-excluded weighted LSE takes over per-row when A overflows.
-            lp = torch.log(torch.where(w, p, torch.ones_like(p)))
-            dp = torch.where(w, d + lp, torch.full_like(d, float("-inf")))
-            b = dp.amax(dim=dim, keepdim=True)
-            interior_lse = b + torch.log(torch.where(w, torch.exp(dp - b), torch.zeros_like(d)).sum(dim=dim, keepdim=True))
-            interior = torch.where(torch.isfinite(A), torch.log1p(A), interior_lse)
+            # P4 M5 gate (measured): when NO row has an overflowing A, the LSE result is
+            # discarded by the per-row select below in every entry -- skipping its computation
+            # is bit-identical (the gate only avoids computing a value that is thrown away),
+            # and saves ~5 tensor ops per backward in the common regime.
+            if bool(torch.isfinite(A).all()):
+                interior = torch.log1p(A)
+            else:
+                lp = torch.log(torch.where(w, p, torch.ones_like(p)))
+                dp = torch.where(w, d + lp, torch.full_like(d, float("-inf")))
+                b = dp.amax(dim=dim, keepdim=True)
+                interior_lse = b + torch.log(torch.where(w, torch.exp(dp - b), torch.zeros_like(d)).sum(dim=dim, keepdim=True))
+                interior = torch.where(torch.isfinite(A), torch.log1p(A), interior_lse)
             s = d - interior
             s_safe = torch.where(s.abs() < 1, s, torch.zeros_like(s))
             u_eq9 = torch.where(s.abs() < 1, p * torch.expm1(s_safe), q - p)

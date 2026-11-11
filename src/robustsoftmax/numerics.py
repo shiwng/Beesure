@@ -102,12 +102,31 @@ def log_softmax_core(z, dim):
     Assumes validate_logits + check_all_neg_inf_rows have run, so z is finite-or-(-inf)
     with at least one finite entry per row: z - z_max never produces NaN, exp never
     overflows, and log1p's argument s >= 0 (s = 0 -> derivative 1, the erratum-safe path).
+
+    Layout (P4, measured): class-dim reductions along a non-last dim hit a slow strided
+    CPU kernel (argmax was 71.9% of profiled time on a (2,3,5000) dim=0 case). When the
+    class dim is not last, compute on a moved-contiguous class-last tensor and move the
+    result back -- values and gradients are unchanged, only the memory layout differs.
     """
-    i_max = torch.argmax(z, dim=dim, keepdim=True)
-    z_max = torch.take_along_dim(z, i_max, dim=dim)
-    is_max = torch.zeros_like(z, dtype=torch.bool)
-    is_max.scatter_(dim, i_max, True)
-    zero = torch.zeros((), dtype=z.dtype, device=z.device)
-    shifted = torch.where(is_max, zero, z - z_max)          # exact 0 at the argmax slot
-    s = torch.where(is_max, zero, torch.exp(shifted)).sum(dim=dim, keepdim=True)
-    return shifted - torch.log1p(s)
+    dim = dim % z.dim()
+    # Device-gated (P4 M10): the strided-reduction pathology was PROFILED on CPU
+    # (argmax 71.9% of time). On MPS the moved-contiguous copy costs more than it
+    # saves at medium shapes (measured regressions up to 2.4x) -- MPS keeps the
+    # direct path.
+    moved = dim != z.dim() - 1 and z.dim() > 1 and z.is_cpu
+    if moved:
+        z_work = z.movedim(dim, -1).contiguous()
+        dim_work = z_work.dim() - 1
+    else:
+        z_work, dim_work = z, dim
+    i_max = torch.argmax(z_work, dim=dim_work, keepdim=True)
+    z_max = torch.take_along_dim(z_work, i_max, dim=dim_work)
+    is_max = torch.zeros_like(z_work, dtype=torch.bool)
+    is_max.scatter_(dim_work, i_max, True)
+    zero = torch.zeros((), dtype=z_work.dtype, device=z_work.device)
+    shifted = torch.where(is_max, zero, z_work - z_max)     # exact 0 at the argmax slot
+    s = torch.where(is_max, zero, torch.exp(shifted)).sum(dim=dim_work, keepdim=True)
+    out = shifted - torch.log1p(s)
+    if moved:
+        out = out.movedim(-1, dim).contiguous()             # back to the caller's layout
+    return out
