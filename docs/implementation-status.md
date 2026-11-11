@@ -13,7 +13,7 @@ Last updated: 2026-11-11 (P2 execution). P1 research corpus is in the same repos
 
 Supporting: `numerics.py` (validation, masks, reductions, shared stable core), package metadata (`pyproject.toml`, v0.1.0, torch>=2.0), editable install verified, `pip check` clean, `compileall` clean.
 
-## Test suite (61 tests, all green, `-W error` clean)
+## Test suite (70 tests + 4 doctests = 74 items, all green, `-W error` clean; doctests wired via `--doctest-modules src`)
 
 - `tests/unit/test_api.py` (21): imports, dtype/device preservation, fp16 rejection, non-finite rejection, −inf semantics, all-−inf rows, dim normalization, target range/shape/dtype, reductions, row/class masks, zero-valid-rows mean, temperature validation, shape mismatch, docstrings.
 - `tests/numerical/test_paper.py` (20): Example 1 (+ torch-collapse contrast), cliff sweep × 3 dtypes (std contrast + fixed preservation + zero-sum), closed-form gradients fp64 (50 draws), target-not-max, tied maxima, zero-sum all shapes/dtypes, Example 2 (δ quantization + fp64 ref + std contrast), row-31 guarded extreme-δ, teacher gradient exactness (25 draws), temperature identity, gradcheck ×3, erratum finite, −inf non-targets in CE, K=1/K=2, batched mean.

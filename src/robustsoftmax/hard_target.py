@@ -46,7 +46,7 @@ def log_softmax(z, dim=-1, mask=None):
         >>> import torch, robustsoftmax as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0])          # margin 17.3 > fp32 cliff
         >>> rs.log_softmax(z)                            # doctest: +ELLIPSIS
-        tensor([-3.0459...e-08, -18.0000, -18.0000])
+        tensor([-3.04...e-08, -1.8...e+01, -1.8...e+01])
     """
     d = normalize_dim(dim, z.dim())
     validate_logits(z, "logits")
@@ -68,7 +68,7 @@ def softmax(z, dim=-1, mask=None):
     Example:
         >>> import torch, robustsoftmax as rs
         >>> rs.softmax(torch.tensor([9.0, -9.0, -9.0]))  # doctest: +ELLIPSIS
-        tensor([1.0000..., 1.5230...e-08, 1.5230...e-08])
+        tensor([1.0..., 1.52...e-08, 1.52...e-08])
     """
     return torch.exp(log_softmax(z, dim=dim, mask=mask))
 
@@ -108,7 +108,7 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
         >>> import torch, robustsoftmax as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0]); t = torch.tensor(0)
         >>> rs.cross_entropy(z, t)                       # doctest: +ELLIPSIS
-        tensor(3.0459...e-08)
+        tensor(3.04...e-08)
     """
     d = normalize_dim(dim, logits.dim())
     validate_logits(logits, "logits")

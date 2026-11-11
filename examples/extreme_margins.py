@@ -25,8 +25,6 @@ def main():
         print(f"\n=== {str(dtype):16s} (cliff c_d = {cliffs:.2f}) ===")
         print(f"{'margin':>8} {'std CE':>12} {'rs CE':>12} {'std g_t':>12} {'rs g_t':>12} {'rs sum(g)':>12}")
         for m in (10.0, 16.0, 20.0, 40.0):
-            if m < cliffs - 2 and dtype is torch.float64:
-                pass  # still interesting: below the fp64 cliff everything agrees
             z = row(m).to(dtype)
             t = torch.tensor(0)
             std_loss = torch.nn.functional.cross_entropy(z.unsqueeze(0), t.unsqueeze(0)).item()

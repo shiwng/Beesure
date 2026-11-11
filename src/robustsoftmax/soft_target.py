@@ -90,7 +90,10 @@ class _SoftTargetCE(torch.autograd.Function):
             # Exact teacher gradient of the forward loss: dL_row/dz_T = -p * (log_q + L_row).
             L_row = -(p * log_q).sum(dim=dim)
             g_T = -p * (log_q + L_row.unsqueeze(dim))
-        go = grad_out.unsqueeze(dim) if grad_out.dim() < z_S.dim() else grad_out
+        # grad_out is per-row (rank = z_S.dim()-1) for the 'none' path downstream of the
+        # mask/reduction, or 0-dim for sum/mean; unsqueezing at the class dim broadcasts
+        # both correctly against the per-class gradient (auditor finding 5, test-covered).
+        go = grad_out.unsqueeze(dim)
         return go * g, go * g_T, None
 
 
@@ -125,14 +128,20 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
 
     Example:
         >>> import torch, robustsoftmax as rs
-        >>> zT = torch.tensor([2.0, 1.0, 0.0], requires_grad=True)
-        >>> g = torch.autograd.grad(rs.soft_target_cross_entropy(zT, zT, reduction="sum"), zT)[0]
-        >>> bool((g == 0).all())                        # exact zero at equality
+        >>> zT = torch.tensor([2.0, 1.0, 0.0])
+        >>> zS = zT.clone().requires_grad_(True)
+        >>> g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), zS)[0]
+        >>> bool((g == 0).all())                        # exact zero student gradient at equality
         True
     """
     d = normalize_dim(dim, student_logits.dim())
     validate_logits(student_logits, "student_logits")
     validate_logits(teacher_logits, "teacher_logits")
+    if student_logits.dtype != teacher_logits.dtype:
+        raise ValueError(
+            f"student_logits dtype {student_logits.dtype} must equal teacher_logits dtype "
+            f"{teacher_logits.dtype} (no internal promotion)"
+        )
     for nm, t_ in (("student_logits", student_logits), ("teacher_logits", teacher_logits)):
         if bool((t_ == float("-inf")).any()):
             raise ValueError(
@@ -143,7 +152,7 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
         raise ValueError(
             f"student_logits shape {tuple(student_logits.shape)} must equal teacher_logits shape {tuple(teacher_logits.shape)}"
         )
-    if isinstance(temperature, torch.Tensor) or not isinstance(temperature, (int, float)) or not temperature > 0:
+    if isinstance(temperature, (bool, torch.Tensor)) or not isinstance(temperature, (int, float)) or not temperature > 0:
         raise ValueError(f"temperature must be a positive Python scalar (int/float), got {temperature!r}")
     z_S = student_logits / temperature
     z_T = teacher_logits / temperature

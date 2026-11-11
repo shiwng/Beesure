@@ -34,7 +34,7 @@ def validate_logits(z, name):
     if bool(bad.any()):
         where = bad.nonzero()[0].tolist()
         raise ValueError(
-            f"{name} contains NaN or +inf at flat index {where}. "
+            f"{name} contains NaN or +inf at index {where}. "
             "NaN/+inf are rejected; -inf is allowed and acts as an excluded class."
         )
 
@@ -46,14 +46,24 @@ def normalize_dim(dim, rank):
     return d
 
 
-def check_mask(mask, z, name="mask"):
-    """Boolean mask, broadcastable to z's shape. True = valid, False = excluded."""
+def check_mask(mask, target, name="mask"):
+    """Boolean mask broadcasting to exactly ``target``'s shape. True = valid, False = excluded.
+
+    ``target`` is the tensor the mask indexes: the logits for softmax-family ops,
+    the per-row loss for CE-family ops. Broadcasts that would change the target
+    shape (e.g. a trailing-1 dim) are rejected with ValueError, not raw RuntimeError.
+    """
     if mask.dtype != torch.bool:
         raise TypeError(f"{name} must be a boolean tensor, got {mask.dtype}")
     try:
-        torch.broadcast_shapes(tuple(mask.shape), tuple(z.shape))
+        out_shape = torch.broadcast_shapes(tuple(mask.shape), tuple(target.shape))
     except RuntimeError as e:
-        raise ValueError(f"{name} shape {tuple(mask.shape)} cannot broadcast to logits shape {tuple(z.shape)}") from e
+        raise ValueError(f"{name} shape {tuple(mask.shape)} cannot broadcast to target shape {tuple(target.shape)}") from e
+    if tuple(out_shape) != tuple(target.shape):
+        raise ValueError(
+            f"{name} shape {tuple(mask.shape)} broadcasts to {tuple(out_shape)}, which does not "
+            f"match the target shape {tuple(target.shape)} (a mask may not add or reinterpret dims)"
+        )
     return mask
 
 

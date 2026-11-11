@@ -102,3 +102,70 @@ def test_mixed_dead_and_healthy_rows():
     assert torch.allclose(g, ref, rtol=1e-4, atol=1e-7)
     # healthy row keeps near-equality precision (not poisoned by the dead row)
     assert torch.allclose(g[1], ref[1], rtol=1e-4, atol=1e-10)
+
+
+def test_soft_target_none_reduction_and_masks():
+    # auditor test-gap: reduction='none' (rank-(r-1) grad_out path) + row-mask semantics
+    torch.manual_seed(9)
+    zT = torch.randn(4, 6, dtype=torch.float64)
+    zS = (zT + torch.randn(4, 6, dtype=torch.float64) * 0.3).requires_grad_(True)
+    mask = torch.tensor([True, True, False, True])
+    per = rs.soft_target_cross_entropy(zS, zT, reduction="none", mask=mask)
+    assert per.shape == (4,) and per[2].item() == 0.0
+    g = torch.autograd.grad(per.sum(), zS)[0]
+    assert g[2].abs().sum().item() == 0.0  # masked row: zero gradient
+    ref = torch.softmax(zS.detach().double(), -1) - torch.softmax(zT.double(), -1)
+    assert torch.allclose(g[0], ref[0], rtol=1e-12, atol=1e-15)
+    assert torch.allclose(g[3], ref[3], rtol=1e-12, atol=1e-15)
+    # mean over valid rows
+    g_mean = torch.autograd.grad(rs.soft_target_cross_entropy(zS.detach().clone().requires_grad_(True), zT, reduction="mean", mask=mask), zS)[0] if False else None
+    zS2 = zS.detach().clone().requires_grad_(True)
+    g_mean = torch.autograd.grad(rs.soft_target_cross_entropy(zS2, zT, reduction="mean", mask=mask), zS2)[0]
+    assert torch.allclose(g_mean, (g * mask.unsqueeze(-1).to(torch.float64)) / 3, rtol=1e-12, atol=1e-15)
+    # zero valid rows: mean raises, sum is 0
+    with pytest.raises(ValueError, match="zero valid rows"):
+        rs.soft_target_cross_entropy(zS.detach(), zT, reduction="mean", mask=torch.zeros(4, dtype=torch.bool))
+    assert rs.soft_target_cross_entropy(zS.detach(), zT, reduction="sum", mask=torch.zeros(4, dtype=torch.bool)).item() == 0.0
+
+
+def test_soft_target_rank3_dim0():
+    # auditor test-gap: rank-3, class dim != last (per-row shape = logits without dim = (3, 5))
+    torch.manual_seed(10)
+    zT = torch.randn(2, 3, 5, dtype=torch.float64)
+    zS = (zT + torch.randn(2, 3, 5, dtype=torch.float64) * 0.2).requires_grad_(True)
+    mask = torch.ones(3, 5, dtype=torch.bool)
+    mask[1, 0] = False
+    loss = rs.soft_target_cross_entropy(zS, zT, dim=0, reduction="none", mask=mask)
+    g = torch.autograd.grad(loss, zS, torch.ones_like(loss))[0]
+    ref = torch.softmax(zS.detach().double(), dim=0) - torch.softmax(zT.double(), dim=0)
+    assert g[0, 1, 0].abs().sum().item() == 0.0 and g[1, 1, 0].abs().sum().item() == 0.0  # masked row
+    assert torch.allclose(g[:, 1, 1:], ref[:, 1, 1:], rtol=1e-12, atol=1e-15)
+    assert torch.allclose(g[0, 0, 2], ref[0, 0, 2], rtol=1e-12, atol=1e-15)
+
+
+def test_mixed_dtype_rejected():
+    zS = torch.randn(3, dtype=torch.float32)
+    zT = torch.randn(3, dtype=torch.float64)
+    with pytest.raises(ValueError, match="must equal teacher_logits dtype"):
+        rs.soft_target_cross_entropy(zS, zT)
+
+
+def test_bool_temperature_rejected():
+    z = torch.randn(3)
+    with pytest.raises(ValueError, match="temperature"):
+        rs.soft_target_cross_entropy(z, z, temperature=True)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64, torch.bfloat16])
+def test_dead_row_routing_dtypes(dtype):
+    # fp32/bf16: gap 120 underflows p to 0; fp64: gap 760
+    gap = 760.0 if dtype is torch.float64 else 120.0
+    zT = torch.tensor([0.0, -gap, -gap], dtype=dtype)
+    zS = zT + torch.tensor([0.0, 900.0, 0.0]).to(dtype)
+    p = torch.softmax(zT, -1)
+    if not bool((p == 0).any()):
+        pytest.skip("dtype does not underflow teacher probabilities at this gap")
+    zS_r = zS.requires_grad_(True)
+    g = torch.autograd.grad(rs.soft_target_cross_entropy(zS_r, zT, reduction="sum"), zS_r)[0]
+    ref = (torch.softmax(zS.detach().double(), -1) - torch.softmax(zT.double(), -1)).to(dtype)
+    assert torch.allclose(g, ref, rtol=1e-4, atol=1e-6), f"{dtype}: got {g.tolist()} expected {ref.tolist()}"
