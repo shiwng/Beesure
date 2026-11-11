@@ -2,14 +2,27 @@
 
 Numerically robust `softmax`, `log_softmax`, and cross-entropy for PyTorch — implementing the fixes from Google DeepMind's paper **"A Fix for Softmax and Cross-Entropy"** (Barron, Gnanapragasam, Tschannen; arXiv:2610.31642v3).
 
-## Status: RESEARCH PHASE (P1) — not yet implemented
+## Status: P2 COMPLETE — working v0.1.0 (reference implementation)
 
-This repository currently contains **verified research and design**, not library code:
+The four operations are implemented, tested (61/61 tests green, `gradcheck`-verified), and installable:
 
-- The paper's two numerical bugs (**Softmax Collapse**, **Softmax Cancellation**) are analyzed and their mathematics independently re-derived and **verified by a 29-check numerical suite** (`research/verification/`).
-- The API, numerical contract, edge-case matrix, testing strategy, and benchmark plan are specified and ready for implementation (P2).
+```python
+.venv/bin/python -m pip install -e .
+```
 
-**Do not install or use anything here yet.** The first working release comes after P2/P3 (see `docs/roadmap.md`). Claims below describe the *designed* library, not shipped functionality.
+```python
+import torch, robustsoftmax as rs
+
+p  = rs.softmax(z, dim=-1, mask=None)               # -inf entries act as excluded classes
+lp = rs.log_softmax(z, dim=-1, mask=None)
+loss = rs.cross_entropy(logits, targets, reduction="mean")              # integer targets
+loss = rs.soft_target_cross_entropy(student_logits, teacher_logits,     # teacher LOGITS
+                                    temperature=1.0, reduction="mean")
+```
+
+Verified behavior (all measured, see `docs/numerical-behavior.md`): zero-sum hard-target gradients (exactly 0.0 at m≈29 fp32 where the native formulation sums to e^{-m}); target gradients preserved past the fp32 precision cliff (native returns exactly 0.0); **exactly-zero student gradient at identical student/teacher logits** (native drifts: 1.9e-3 logit drift over 50 Adam steps in `examples/distillation.py` vs 0.000e+00 for RobustSoftmax); no NaN gradients for −inf-masked inputs (the paper's erratum case); fp64/fp32/bf16 supported, fp16 explicitly rejected; no hidden dtype promotion.
+
+Known limitations are disclosed in `docs/known-limitations.md` (e.g. reference implementation is 3.7–7.5× native on the P2 baseline — optimization is P4; double-backward unsupported for the soft-target op).
 
 ## The two bugs being fixed (paper-verified)
 

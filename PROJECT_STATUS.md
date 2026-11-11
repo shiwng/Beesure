@@ -1,7 +1,7 @@
 # PROJECT STATUS — RobustSoftmax
 
-Last updated: 2026-11-11 (P1 execution — post-review integration).
-Current phase: **P1 — Research & Architecture (near-complete; 2 research agents + review batch pending)**.
+Last updated: 2026-11-11 (P2 execution).
+Current phase: **P2 — Core Implementation (complete pending independent-audit integration)**.
 
 ## Milestone tracker (mission §15 — statuses evidence-backed, no invented percentages)
 
@@ -44,3 +44,26 @@ Current phase: **P1 — Research & Architecture (near-complete; 2 research agent
 2. Research agents 1/3/4 exceeded the plan's quota limit mid-task; their critical scopes were completed by the orchestrator and are documented in the R2/R3/R5 rows above. Nothing claimed as agent output was produced by the orchestrator without attribution.
 3. bf16 guarantees require real-backend validation (P1 used RNE emulation + torch bf16 probes; property tests on real bf16 land in P2/P3).
 4. P2-start design decisions listed in docs/p2-handoff.md (fp16 policy, fully-masked-row policy, compile+Function composition) — resolved at P2 start per the handoff.
+
+
+---
+
+# P2 MILESTONE TRACKER
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| P2-M0 state recovery | VERIFIED | repo inspected (P1 docs intact, src/tests empty); env re-audited (docs/environment.md) |
+| P2-M1 interface freeze | VERIFIED | docs/api-contract.md (ratified P1 defaults encoded; deviations: none from P1) |
+| P2-M2 package skeleton | VERIFIED | pyproject.toml v0.1.0, src layout, editable install, pip check clean |
+| P2-M3 stable softmax | VERIFIED | log_softmax/softmax + mask semantics; cliff/erratum/tie tests |
+| P2-M4 hard-target CE | VERIFIED | Eqs 6-7; closed-form grad test 50 draws; target-not-max; reductions |
+| P2-M5 soft-target CE | VERIFIED | Eq 9 custom backward; exact-zero equality grads (3 dtypes); teacher grad exact; gradcheck |
+| P2-M6 shared numerics + erratum | VERIFIED | numerics.py; all-(−inf) rows raise; −inf excluded-class semantics; RISK-001 regression |
+| P2-M7 autograd integration | VERIFIED | gradcheck fp64 (hard CE; soft CE student+teacher); training-loop tests |
+| P2-M8 regression suite | VERIFIED | 61 tests green with -W error (pytest.ini testpaths=tests) |
+| P2-M9 examples | VERIFIED | 3 examples executed (outputs recorded); docs use executed snippets |
+| P2-M10 packaging | VERIFIED | editable install; pip check; compileall; import check |
+| P2-M11 independent review | IN PROGRESS | math-fidelity reviewer running; code auditor queued (concurrency limit) |
+| P2-M12 integration & acceptance | IN PROGRESS | docs updated; final report after audit integration |
+
+Commit trail: d06cda4 (P1 baseline) → 3a16cef (P2 implementation) → docs/review fixes.
