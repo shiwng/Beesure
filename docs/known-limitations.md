@@ -10,6 +10,7 @@ Honest disclosure, per the P2 contract. Nothing here is hidden behavior; all ite
 4. **fp16 is rejected** (`NotImplementedError`): 1e-8-scale differences quantize to 0. Ratified v0 decision; revisit in P4.
 5. **Double-backward is unsupported** for `soft_target_cross_entropy` (the custom Function raises/fails loudly rather than returning silently wrong second derivatives). Hard-target ops compose fine with autograd above first order.
 6. **Zero-weight-excluded interior LSE fallback** activates only when the expm1-form argument overflows (p>0 class with d ≳ 88): in that regime |s| ≥ 1 and the fallback branch dominates, so near-equality precision is unaffected (verified: near-equality tests never touch the fallback).
+7. **Teacher-probability underflow routing (paper-inherited limitation).** When a teacher probability underflows to exactly 0 while the student carries mass there (teacher logit gap ≳ 103 fp32 / ≳ 745 fp64 AND student-teacher difference ≳ 88), the Eq 9 identity is not recoverable from the materialized probabilities; those rows are routed to the row-level fallback gradient `u = q − p` (the paper's own unguarded listing reaches the same routing via NaN → |s| ≥ 1). Measured correct: the paper-literal corner gives exactly [−1, 1, 0]. Healthy rows keep full Eq 9 precision (mixed-batch test).
 
 ## API scope
 

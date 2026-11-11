@@ -46,7 +46,8 @@ Handoff from P1 (2026-11-11). Everything needed to start P2 without re-doing res
 7. TorchScript/Inductor may reassociate — parity test before claiming compile support.
 8. No hidden dtype promotion: operate in input dtype (fp64 upcasting would mask the bug we exist to fix).
 9. Underflow boundaries are backend-dependent: measured exact-zero onset m=104 (fp32) / m=746 (fp64) on denormal-preserving Apple ARM CPU; FTZ backends cut off at m≈87 — pin per-backend values (T2.6), never hardcode 87.
-10. Temperature tests assert the exact identity g = (p−q)/T (≤1e-15 fp64) — not a literal 1/T² ratio (1/T² is an emergent effective scaling only in the near-uniform regime).
+10. Temperature tests assert the exact identity g = (q−p)/T (≤1e-15 fp64) — not a literal 1/T² ratio (1/T² is an emergent effective scaling only in the near-uniform regime).
+11. **Teacher-underflow dead-row routing (measured, math-fidelity review)**: rows with any teacher probability exactly 0 must route to `u = q − p` — the Eq 9 identity silently breaks there (materialized p ≠ true p; underflowed mass × e^d can be O(1)). Zero-sum does NOT catch this failure mode (the wrong g still sums to ~0). Regression: tests/numerical/test_cancellation.py::test_dead_row_routing_regression.
 
 ## Out of P2 scope (later phases)
 Optimization/Triton/JAX (P4), full property fuzz + CI (P3), packaging release (P5), security audit (P6).
