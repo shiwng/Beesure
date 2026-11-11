@@ -26,3 +26,9 @@ RISK-001 (erratum NaN — regression exists, property fuzz pending), RISK-002 (w
 
 ## Tests NOT yet written (explicit P3 scope)
 Hypothesis property suite; compile-parity suite; MPS matrix; vocabulary-scale K; stride-permuted equivalence; upstream-gradient overflow (P16); optimizer-interaction artifact tests; docstring doctest wiring; edge-case-matrix full traceability sweep.
+
+## P3 completion addendum (2026-11-11)
+P3 executed through M14. Final state: 1969 tests + doctests green with `-W error`; MPS matrix 7/7; slingshot signature captured in a training loop (native loss/grad bitwise 0 at m=26.6 vs robust 1.15e-12/1.4e-11 — `benchmarks/results/optimizer_interaction.csv`); 1 High + 15 findings fixed or documented (`p3-defect-ledger.md`). Final audit verdict: P3 COMPLETE WITH LIMITATIONS.
+
+## P4 handoff (profiling-first; preserve the P3 suite as a mandatory gate)
+Measured bottleneck baseline (benchmarks/results/baseline_cpu_fp32_2026-11-11.txt): hard CE 3.7–3.8× native; log_softmax 4.6–7.5×; soft-target CE 7.1–7.5×. Optimization order per benchmark-plan.md §5: (1) allocation audit of the soft-target backward (P3-13 note: backward recomputes log_q/q/p — consider saving p/log_q in ctx, measure the memory/speed trade); (2) per-row LSE fallback computed unconditionally — gate on `isfinite(A)` cheaply; (3) mask/reduction overhead; (4) torch.compile parity suite (smoke passed, full suite P3-residual); (5) Triton fusion of the soft-target backward ONLY if profiling shows ≥2× headroom. Every optimization must rerun the full P3 suite (-W error) — no exception. MPS timing separate (fp32/bf16 only). Deferred from P3: docstring doctest expansion, Hypothesis migration of the generated suite (optional), Windows/CUDA validation (P5), security audit (P6).
