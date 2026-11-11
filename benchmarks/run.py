@@ -106,6 +106,7 @@ def run_case(w):
     device = w["device"]
     z_m, zT_m, t_m, mask_m = (a.to(device) if torch.is_tensor(a) else a for a in (z, zT, t, mask))
     rows = []
+    use_mask = w["kind"] == "masked"  # Agent F Finding 1: masked workloads must time the MASKED path
 
     # ---- log_softmax forward
     rows.append(("log_softmax-fwd",
@@ -118,31 +119,51 @@ def run_case(w):
         native_z = z_m
     else:
         native_z = z_m.movedim(w["dim"] % z_m.dim(), 1)
-    def native_ce():
-        zr = native_z.detach().requires_grad_(True)
-        torch.nn.functional.cross_entropy(zr, t_m, reduction="mean").backward()
-    def rs_ce():
-        zr = z_m.detach().requires_grad_(True)
-        rs.cross_entropy(zr, t_m, dim=w["dim"], reduction="mean").backward()
-    rows.append(("hard-CE-fwdbwd", timed_device(native_ce, device), timed_device(rs_ce, device)))
-
-    # ---- hard CE fwd only
-    def native_ce_f():
-        torch.nn.functional.cross_entropy(native_z, t_m, reduction="mean")
-    def rs_ce_f():
-        rs.cross_entropy(z_m, t_m, dim=w["dim"], reduction="mean")
-    rows.append(("hard-CE-fwd", timed_device(native_ce_f, device), timed_device(rs_ce_f, device)))
+    if use_mask:
+        # masked path, measured on BOTH sides with equivalent semantics: per-row losses
+        # masked then averaged over valid rows (our reduce_rows definition)
+        def native_ce():
+            zr = native_z.detach().requires_grad_(True)
+            per = torch.nn.functional.cross_entropy(zr, t_m, reduction="none")
+            (per * mask_m).sum() / mask_m.sum().backward() if False else ((per * mask_m).sum() / mask_m.sum()).backward()
+        def rs_ce():
+            zr = z_m.detach().requires_grad_(True)
+            rs.cross_entropy(zr, t_m, dim=w["dim"], reduction="mean", mask=mask_m).backward()
+        rows.append(("hard-CE-fwdbwd-masked", timed_device(native_ce, device), timed_device(rs_ce, device)))
+        def native_ce_f():
+            per = torch.nn.functional.cross_entropy(native_z, t_m, reduction="none")
+            (per * mask_m).sum() / mask_m.sum()
+        def rs_ce_f():
+            rs.cross_entropy(z_m, t_m, dim=w["dim"], reduction="mean", mask=mask_m)
+        rows.append(("hard-CE-fwd-masked", timed_device(native_ce_f, device), timed_device(rs_ce_f, device)))
+    else:
+        def native_ce():
+            zr = native_z.detach().requires_grad_(True)
+            torch.nn.functional.cross_entropy(zr, t_m, reduction="mean").backward()
+        def rs_ce():
+            zr = z_m.detach().requires_grad_(True)
+            rs.cross_entropy(zr, t_m, dim=w["dim"], reduction="mean").backward()
+        rows.append(("hard-CE-fwdbwd", timed_device(native_ce, device), timed_device(rs_ce, device)))
+        def native_ce_f():
+            torch.nn.functional.cross_entropy(native_z, t_m, reduction="mean")
+        def rs_ce_f():
+            rs.cross_entropy(z_m, t_m, dim=w["dim"], reduction="mean")
+        rows.append(("hard-CE-fwd", timed_device(native_ce_f, device), timed_device(rs_ce_f, device)))
 
     # ---- soft-target CE fwd+bwd (native formulation = the standard composite)
     def native_soft():
         zr = z_m.detach().requires_grad_(True)
         loss = -(torch.softmax(zT_m.to(w["dtype"]), dim=w["dim"]) *
-                 torch.nn.functional.log_softmax(zr, dim=w["dim"])).sum(dim=w["dim"]).mean()
+                 torch.nn.functional.log_softmax(zr, dim=w["dim"])).sum(dim=w["dim"])
+        if use_mask:
+            loss = (loss * mask_m.to(loss.dtype)).sum() / mask_m.sum()
+        else:
+            loss = loss.mean()
         loss.backward()
     def rs_soft():
         zr = z_m.detach().requires_grad_(True)
-        rs.soft_target_cross_entropy(zr, zT_m.to(w["dtype"]), dim=w["dim"], reduction="mean").backward()
-    rows.append(("soft-CE-fwdbwd", timed_device(native_soft, device), timed_device(rs_soft, device)))
+        rs.soft_target_cross_entropy(zr, zT_m.to(w["dtype"]), dim=w["dim"], reduction="mean", mask=mask_m if use_mask else None).backward()
+    rows.append(("soft-CE-fwdbwd" + ("-masked" if use_mask else ""), timed_device(native_soft, device), timed_device(rs_soft, device)))
 
     # ---- softmax fwd
     def native_sm():
@@ -157,11 +178,23 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     args = ap.parse_args()
+    import subprocess, datetime
+    ts = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+    except Exception:
+        commit = "unknown"
+    try:
+        cpu_model = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+    except Exception:
+        cpu_model = platform.processor()
     env = {
+        "timestamp": ts, "git_commit": commit, "cpu": cpu_model,
         "python": sys.version.split()[0], "torch": torch.__version__,
         "platform": platform.platform(), "machine": platform.machine(),
         "mps": torch.backends.mps.is_available(), "threads": torch.get_num_threads(),
         "seed": 0, "warmup": WARMUP, "reps": REPS, "mode": "eager",
+        "note": "MPS medians carry ~2x cross-process spread (P4 audit) - repeat runs before concluding",
     }
     workloads = make_workloads(quick=args.quick)
     out_rows = []
@@ -173,8 +206,11 @@ def main():
                                  "dim": w["dim"], "kind": w["kind"], **t})
         last = [r for r in out_rows if r["workload"] == w["name"]]
         line = f"{w['name']:24s}"
-        for op in ("log_softmax-fwd", "hard-CE-fwdbwd", "soft-CE-fwdbwd"):
-            n = next(r["median_ms"] for r in last if r["op"] == op and r["phase"] == "native")
+        for op in ("log_softmax-fwd", "hard-CE-fwdbwd", "hard-CE-fwdbwd-masked", "soft-CE-fwdbwd", "soft-CE-fwdbwd-masked"):
+            n_rows = [r for r in last if r["op"] == op and r["phase"] == "native"]
+            if not n_rows:
+                continue
+            n = n_rows[0]["median_ms"]
             r_ = next(r["median_ms"] for r in last if r["op"] == op and r["phase"] == "robust")
             line += f"  {op}:{r_/n:5.2f}x"
         print(line)

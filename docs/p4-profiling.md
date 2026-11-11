@@ -15,7 +15,9 @@ Method: `torch.profiler` (CPU, authoritative for op-level analysis), 10 iteratio
 | aten::scatter_ | 1.69% | 40 | mask construction |
 | aten::expm1 | 1.67% | 20 | Eq 9 |
 
-**Mechanism found (with numbers)**: argmax along a non-last dimension of a strided tensor reduces across a 5000-element stride — the CPU kernel is ~700µs per call vs ~20µs for class-last reductions. 4 argmax calls per fwd+bwd (2 forward shared-evaluation + 2 backward recompute). The suspected H1 (backward recompute) and H2 (unconditional LSE) were REAL but secondary: profiling assigned them ~2% each, not the dominant share.
+**Mechanism found (with numbers)**: argmax along a non-last dimension of a strided tensor reduces across a 5000-element stride — the CPU kernel is ~700µs per call vs ~20µs for class-last reductions. 4 argmax calls per fwd+bwd (2 forward shared-evaluation + 2 backward recompute).
+
+**End-to-end attribution (corrected per Agent F's causal re-measurement)**: the profiled argmax share explains the OPT-1 layout win (~2.1×, verified by swapping the old core into the shipped pipeline: 2.028–2.122 ms with OPT-2/M5 active). The remaining ~half of the 4.12× wall-clock gain came from OPT-2/M5 (backward recompute elimination + LSE gate) — the earlier version of this document understated that contribution ("H1/H2 ~2% each" described the op-level profile shares, not the end-to-end attribution). Both mechanisms are real; their weighted shares differ between the op-level profile and wall-clock.
 
 ## Profile corrections to the P3 hypotheses (honesty record)
 - H1 (backward recompute) — real, but NOT the dominant cost on the outlier shape.

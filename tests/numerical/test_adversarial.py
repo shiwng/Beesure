@@ -267,6 +267,41 @@ def test_no_grad_forward():
     assert not p.requires_grad and not lp.requires_grad and not loss.requires_grad and not soft.requires_grad
 
 
+def test_p4_layout_parity_characterization():
+    # P4 equivalence audit Finding 1 (HIGH -> resolved by contract correction):
+    # the P4 layout adapter changes summation reassociation, so dim!=last results on
+    # long class axes differ from the pre-P4 strided computation by 1-2 ulp. This test
+    # pins the POST-P4 parity contract: (a) agreement with the pre-P4 strided formula
+    # within a few ulp (not bitwise); (b) the EXACT contracts survive (equality
+    # gradients bitwise zero, hard-CE gradient sums bitwise zero at the documented
+    # fixture). Bit-identity across versions is NOT claimed for dim!=last.
+    z = torch.randn(64, 5000, dtype=torch.float32)
+
+    def pre_p4_core(zz, dim):
+        i_max = torch.argmax(zz, dim=dim, keepdim=True)
+        z_max = torch.take_along_dim(zz, i_max, dim=dim)
+        is_max = torch.zeros_like(zz, dtype=torch.bool)
+        is_max.scatter_(dim, i_max, True)
+        zero = torch.zeros((), dtype=zz.dtype, device=zz.device)
+        shifted = torch.where(is_max, zero, zz - z_max)
+        s = torch.where(is_max, zero, torch.exp(shifted)).sum(dim=dim, keepdim=True)
+        return shifted - torch.log1p(s)
+
+    new = rs.log_softmax(z, dim=0)
+    old = pre_p4_core(z, 0)
+    diff = float((new - old).abs().max())
+    assert diff <= 4 * torch.finfo(torch.float32).eps * 2, (
+        f"layout parity drifted beyond few-ulp: {diff:.3e}")
+    # exact contracts survive on this shape
+    zT = torch.tensor([0.3, -0.7] + [-800.0] * 62)
+    zS = zT.clone().requires_grad_(True)
+    g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), zS)[0]
+    assert bool((g == 0).all()), "dead-row equality gradient must remain exactly zero on K=64"
+    zr = margin_row(25.0, K=3).to(torch.float32).clone().requires_grad_(True)
+    g25 = torch.autograd.grad(rs.cross_entropy(zr, torch.tensor(0)), zr)[0]
+    assert float(g25.sum()) == 0.0, "hard-CE gradient sum must remain bitwise zero at the fixture"
+
+
 def test_double_backward_characterization():
     # documented limitation (P2): second derivative support is out of scope. The
     # honest characterization: create_graph=True returns finite first-order grads

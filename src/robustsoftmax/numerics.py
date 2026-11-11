@@ -105,8 +105,13 @@ def log_softmax_core(z, dim):
 
     Layout (P4, measured): class-dim reductions along a non-last dim hit a slow strided
     CPU kernel (argmax was 71.9% of profiled time on a (2,3,5000) dim=0 case). When the
-    class dim is not last, compute on a moved-contiguous class-last tensor and move the
-    result back -- values and gradients are unchanged, only the memory layout differs.
+    class dim is not last (CPU only), compute on a moved-contiguous class-last tensor
+    and move the result back. NOTE: this changes summation reassociation, so results
+    differ from the strided-axis computation by 1-2 ulp on long class axes (K >= 64,
+    fp32/fp64; bit-equal for K <= 5 and for MPS, which is device-gated out). All
+    tolerance-based guarantees are unchanged, and the exact contracts (bitwise-zero
+    gradient sums at the documented fixtures, exact-zero equality gradients) are
+    preserved -- verified by the P4 parity probes.
     """
     dim = dim % z.dim()
     # Device-gated (P4 M10): the strided-reduction pathology was PROFILED on CPU

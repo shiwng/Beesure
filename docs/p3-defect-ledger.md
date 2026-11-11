@@ -27,3 +27,17 @@ Critical: 0 · High: 1 (P3-1, FIXED) · Moderate: 3 (P3-2 documented, P3-3/P3-5 
 
 ## Test-quality verdict (Agent 9)
 Strongest oracle: generated hard-CE closed-form q−p with dim-aware one-hot + structural zero-sum (caught 2/5 mutations empirically). Weakest (improved or scheduled): near-tie generator (fixed P3-4), near-ties-no-pathology value-oracle gap (P3-4 makes the cases real; value oracle still pending → P4/P3-residual), repeated-invocations self-comparison (kept as determinism check, value covered elsewhere).
+
+
+## P4 findings (performance phase, agents = numerical-equivalence auditor + performance auditor)
+
+| ID | Sev | Source | Finding | Disposition |
+|---|---|---|---|---|
+| P4-1 | **High → resolved by contract correction** | Equivalence auditor | OPT-1 layout change is NOT bit-identical: movedim-contiguous summation reassociates (1–2 ulp diffs on dim≠last, K=64: 12–47% of entries; amplifies to 1e-3–1e-1 relative on near-cancelling entries). The P4 parity doc claimed "values unchanged, only layout differs" — false at the ulp level | Parity contract corrected to tolerance-based (few-ulp) for dim≠last long axes; exact contracts verified preserved on K=64 (equality grads bitwise zero BOTH old and new; zero-sum bitwise at fixtures); parity characterization test added pinning few-ulp agreement; docstrings corrected. NOTE: the two P4 auditors reported conflicting bit-identity results — resolved by shape-dependence (K≤5 and class-last bit-equal; K=64 divergent); the equivalence auditor's K=64 characterization is authoritative |
+| P4-2 | **High → fixed** | Perf auditor | Benchmark harness built the mask but never passed it to any timed function — masked workloads measured the unmasked path | Masked path measured on BOTH sides with equivalent semantics (native per-row composite × mask / valid-count; rs with mask=) — op names suffixed -masked |
+| P4-3 | **High → documented** | Perf auditor | Single-process MPS medians carry ~±2× cross-process spread (measured 4.6–15.5ms same op); noise defense was ad hoc | Env metadata now records the uncertainty note; repeat-run evidence archived in session; fresh runs landed at/below pre-opt (noise confirmed for the top regression case) |
+| P4-4 | Medium → fixed | Perf auditor | Mechanism misattribution: profiling doc understated OPT-2/M5 contribution (~half the wall-clock gain) | p4-profiling.md attribution corrected via Agent F's causal re-measurement (old core swapped into shipped pipeline: OPT-1 alone = 2.1×) |
+| P4-5 | Medium → fixed | Perf auditor | env metadata lacked timestamp/git commit/CPU model; fixed filenames silently overwrite | Timestamp + commit + CPU model recorded; overwrite behavior documented |
+| P4-6 | Medium → fixed | Perf auditor | Dangling reference to nonexistent docs/p4-backend-matrix.md | Pointed to p4-numerical-parity.md / p4-optimization-decisions.md |
+| P4-7 | Low → fixed | Perf auditor | Subset counts undocumented; .bak file misnamed as JSON; docstring claimed rank 1-3 without rank-1 workloads | Counts convention documented; .bak removed; rank claim scoped |
+| P4-8 | Info | Both auditors (conflict resolved) | OPT-1 bit-parity is shape-dependent (K≤5/class-last bit-equal; K=64 divergent) — equivalence auditor's characterization authoritative over the perf auditor's single-input bitwise probe | Characterization test pins the few-ulp contract on K=64 |
