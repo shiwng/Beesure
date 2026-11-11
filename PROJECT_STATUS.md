@@ -63,7 +63,7 @@ Current phase: **P2 — Core Implementation (complete pending independent-audit 
 | P2-M8 regression suite | VERIFIED | 61 tests green with -W error (pytest.ini testpaths=tests) |
 | P2-M9 examples | VERIFIED | 3 examples executed (outputs recorded); docs use executed snippets |
 | P2-M10 packaging | VERIFIED | editable install; pip check; compileall; import check |
-| P2-M11 independent review | IN PROGRESS | math-fidelity reviewer running; code auditor queued (concurrency limit) |
-| P2-M12 integration & acceptance | IN PROGRESS | docs updated; final report after audit integration |
+| P2-M11 independent review | VERIFIED | math-fidelity review: FAITHFUL WITH NOTES → Major dead-row bug found+fixed (agent-reports/math-fidelity-review.md); code audit: PASS WITH FINDINGS → all 8 findings fixed, 11 gap tests added (agent-reports/code-auditor-p2.md) |
+| P2-M12 integration & acceptance | VERIFIED | 74/74 (tests + doctests) green with -W error; packaging clean; P3 handoff: docs/p3-handoff.md |
 
 Commit trail: d06cda4 (P1 baseline) → 3a16cef (P2 implementation) → docs/review fixes.
