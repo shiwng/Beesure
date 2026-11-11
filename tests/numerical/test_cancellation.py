@@ -73,3 +73,32 @@ def test_bf16_eq9_accuracy():
         assert bool(torch.isfinite(g).all())
         ref = (torch.softmax(zS.detach().double(), -1) - torch.softmax(zT.double(), -1))
         assert float((g.detach().double() - ref).abs().max()) < 2e-3  # measured 1.4e-3 / 6.2e-4
+
+
+def test_dead_row_routing_regression():
+    # RISK-012 corner (math-fidelity review Finding 1): teacher p underflows to exactly 0
+    # while the student carries mass there -> Eq 9 identity breaks for the whole row;
+    # the honest gradient is the row-level fallback u = q - p.
+    zT = torch.tensor([0.0, -120.0, -120.0], dtype=torch.float32)   # p = [1, 0, 0]
+    zS = zT + torch.tensor([0.0, 900.0, 0.0])                       # z_S = [0, 780, -120]: q = [0, 1, 0]
+    zS_r = zS.requires_grad_(True)
+    g = torch.autograd.grad(rs.soft_target_cross_entropy(zS_r, zT, reduction="sum"), zS_r)[0]
+    ref = (torch.softmax(zS.double(), -1) - torch.softmax(zT.double(), -1)).to(torch.float32)
+    assert bool(torch.isfinite(g).all())
+    assert torch.allclose(g, ref, rtol=1e-5, atol=1e-7), f"got {g.tolist()}, expected {ref.tolist()}"
+    assert abs(float(g[0]) + 1.0) < 1e-5  # the O(1) coordinate the broken guard got wrong
+
+
+def test_mixed_dead_and_healthy_rows():
+    torch.manual_seed(5)
+    # row 0: dead (teacher underflow + student mass); row 1: healthy near-equality
+    zT = torch.stack([torch.tensor([0.0, -120.0, -120.0]), torch.tensor([2.0, 1.0, 0.0])]).to(torch.float32)
+    zS = torch.stack([zT[0] + torch.tensor([0.0, 900.0, 0.0]),
+                      zT[1] + torch.tensor([-2.0**-23, 2.0**-23, 0.0])])
+    zS_r = zS.requires_grad_(True)
+    g = torch.autograd.grad(rs.soft_target_cross_entropy(zS_r, zT, reduction="sum"), zS_r)[0]
+    ref = (torch.softmax(zS.double(), -1) - torch.softmax(zT.double(), -1)).to(torch.float32)
+    assert bool(torch.isfinite(g).all())
+    assert torch.allclose(g, ref, rtol=1e-4, atol=1e-7)
+    # healthy row keeps near-equality precision (not poisoned by the dead row)
+    assert torch.allclose(g[1], ref[1], rtol=1e-4, atol=1e-10)

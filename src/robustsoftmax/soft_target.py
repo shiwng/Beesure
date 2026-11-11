@@ -69,17 +69,23 @@ class _SoftTargetCE(torch.autograd.Function):
             w = p > 0
             d_pos = torch.where(w, d, torch.zeros_like(d))       # zero-weight classes contribute exactly 0
             A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)   # >= 0; inf only if a p>0 class has d ~> 88
-            if bool(torch.isinf(A).any()):
-                # Overflow regime only: zero-weight-excluded weighted LSE (row 31).
-                lp = torch.log(torch.where(w, p, torch.ones_like(p)))
-                dp = torch.where(w, d + lp, torch.full_like(d, float("-inf")))
-                b = dp.amax(dim=dim, keepdim=True)
-                interior = b + torch.log(torch.where(w, torch.exp(dp - b), torch.zeros_like(d)).sum(dim=dim, keepdim=True))
-            else:
-                interior = torch.log1p(A)          # relative-precision path (near-equality regime)
+            # Per-row interior (row 31): log1p(A) is the relative-precision path (near-equality
+            # regime); the zero-weight-excluded weighted LSE takes over per-row when A overflows.
+            lp = torch.log(torch.where(w, p, torch.ones_like(p)))
+            dp = torch.where(w, d + lp, torch.full_like(d, float("-inf")))
+            b = dp.amax(dim=dim, keepdim=True)
+            interior_lse = b + torch.log(torch.where(w, torch.exp(dp - b), torch.zeros_like(d)).sum(dim=dim, keepdim=True))
+            interior = torch.where(torch.isfinite(A), torch.log1p(A), interior_lse)
             s = d - interior
             s_safe = torch.where(s.abs() < 1, s, torch.zeros_like(s))
-            u = torch.where(s.abs() < 1, p * torch.expm1(s_safe), q - p)
+            u_eq9 = torch.where(s.abs() < 1, p * torch.expm1(s_safe), q - p)
+            # RISK-012 corner (measured): when a teacher probability underflows to exactly 0,
+            # the materialized p no longer satisfies the Eq 9 identity (the underflowed mass
+            # times e^d can be O(1)), giving silently wrong O(1) gradients. The honest
+            # gradient for such rows is the row-level fallback u = q - p - the same routing
+            # the paper's own unguarded listing reaches via its NaN -> |s|>=1 path.
+            dead = (p == 0).any(dim=dim, keepdim=True)
+            u = torch.where(dead, q - p, u_eq9)
             g = u - q * u.sum(dim=dim, keepdim=True)
             # Exact teacher gradient of the forward loss: dL_row/dz_T = -p * (log_q + L_row).
             L_row = -(p * log_q).sum(dim=dim)
@@ -127,6 +133,12 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
     d = normalize_dim(dim, student_logits.dim())
     validate_logits(student_logits, "student_logits")
     validate_logits(teacher_logits, "teacher_logits")
+    for nm, t_ in (("student_logits", student_logits), ("teacher_logits", teacher_logits)):
+        if bool((t_ == float("-inf")).any()):
+            raise ValueError(
+                f"{nm} contains -inf; soft_target_cross_entropy requires finite logits in v0 "
+                "(use the row mask to exclude rows)"
+            )
     if student_logits.shape != teacher_logits.shape:
         raise ValueError(
             f"student_logits shape {tuple(student_logits.shape)} must equal teacher_logits shape {tuple(teacher_logits.shape)}"
