@@ -1,0 +1,17 @@
+{
+  "cpu-float64": {
+    "dtype": "torch.float64",
+    "native_transition_margin": 36.09,
+    "idealized_c_d": 36.7368005696771
+  },
+  "cpu-float32": {
+    "dtype": "torch.float32",
+    "native_transition_margin": 15.99,
+    "idealized_c_d": 16.635532333438686
+  },
+  "cpu-bfloat16": {
+    "dtype": "torch.bfloat16",
+    "native_transition_margin": 5.55,
+    "idealized_c_d": 5.545177444479562
+  }
+}

@@ -50,7 +50,12 @@ class _SoftTargetCE(torch.autograd.Function):
     def forward(ctx, z_S, z_T, dim):
         with torch.no_grad():
             log_q = log_softmax_core(z_S, dim)
-            p = torch.softmax(z_T, dim=dim)
+            # Shared evaluation: p comes from OUR log-softmax, not torch.softmax, so
+            # q and p are bitwise-identical when z_S == z_T -- the exact-zero student
+            # gradient then holds on teacher-underflow (dead) rows too, where the
+            # row-level fallback u = q - p would otherwise expose a 1-ulp mismatch
+            # between the two evaluations (P3 math-verification Finding 1).
+            p = torch.exp(log_softmax_core(z_T, dim))
             per_row = -(p * log_q).sum(dim=dim)
         ctx.save_for_backward(z_S, z_T)
         ctx.dim = dim
@@ -63,12 +68,15 @@ class _SoftTargetCE(torch.autograd.Function):
         with torch.no_grad():                      # RISK-013: no live autograd here
             log_q = log_softmax_core(z_S, dim)
             q = torch.exp(log_q)
-            p = torch.softmax(z_T, dim=dim)
+            p = torch.exp(log_softmax_core(z_T, dim))   # shared evaluation (Finding 1)
             delta = z_S - z_T
             d = delta - (p * delta).sum(dim=dim, keepdim=True)
             w = p > 0
             d_pos = torch.where(w, d, torch.zeros_like(d))       # zero-weight classes contribute exactly 0
-            A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)   # >= 0; inf only if a p>0 class has d ~> 88
+            # A >= 0 in exact arithmetic; fp summation can give +-few-ulp (measured -3.5e-17),
+            # harmless: log1p is exact for A > -1 and NaN requires A <= -1 (unreachable).
+            # inf only if a p>0 class has d ~> 88.
+            A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)
             # Per-row interior (row 31): log1p(A) is the relative-precision path (near-equality
             # regime); the zero-weight-excluded weighted LSE takes over per-row when A overflows.
             lp = torch.log(torch.where(w, p, torch.ones_like(p)))
@@ -101,9 +109,11 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
     """Soft-target cross-entropy between student and teacher LOGITS (paper Eq 9).
 
     The student gradient is the paper's cancellation-free Eq 9 gradient g; it is
-    **exactly zero** when student and teacher logits are identical, and matches
-    the fp64 q - p reference at tiny logit differences where the standard
-    ``softmax(z_S) - softmax(z_T)`` fails. The teacher gradient is the exact
+    **exactly zero** when student and teacher logits are identical. At tiny logit
+    differences it matches the fp64 q - p reference to ~1e-12 (fp64), ~1e-7
+    relative (fp32), and ~1.7e-2 relative (bf16, measured 8-bit accumulated
+    rounding; envelope is distribution-dependent, pinned by test at 2e-2) - regimes where the standard ``softmax(z_S) - softmax(z_T)`` fails
+    catastrophically. The teacher gradient is the exact
     derivative of the forward loss wrt the teacher logits (detach the teacher
     yourself if you want a frozen teacher).
 
@@ -154,8 +164,13 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
         )
     if isinstance(temperature, (bool, torch.Tensor)) or not isinstance(temperature, (int, float)) or not temperature > 0:
         raise ValueError(f"temperature must be a positive Python scalar (int/float), got {temperature!r}")
-    z_S = student_logits / temperature
-    z_T = teacher_logits / temperature
+    if temperature == 1.0:
+        # Save the user's own tensors: in-place mutation between forward and backward
+        # then fires torch's version guard instead of silently returning stale
+        # gradients (a /1.0 copy would shield it). Division is a no-op at T=1.
+        z_S, z_T = student_logits, teacher_logits
+    else:
+        z_S, z_T = student_logits / temperature, teacher_logits / temperature
     per_row = _SoftTargetCE.apply(z_S, z_T, d)
     valid = None if mask is None else check_mask(mask, per_row, "mask").expand(per_row.shape)
     return reduce_rows(per_row, reduction, valid)
