@@ -54,8 +54,8 @@ def test_cliff_phenomenon(dtype):
         g = torch.autograd.grad(loss, zr)[0]
         if m > cliff:
             # native collapse onset depends on K: the added denominator mass is
-            # (K-1)*e^{-m} (Agent 9 Finding 7: measured transitions sit slightly
-            # BELOW c_d at K=3 - fp64 36.09, fp32 15.99)
+            # (K-1)*e^{-m}; measured transitions sit slightly below c_d at K=3
+            # (fp64 36.09, fp32 15.99)
             if dtype is not torch.bfloat16 and (K - 1) * math.exp(-m) <= 0.5 * torch.finfo(dtype).eps:
                 std = torch.nn.functional.cross_entropy(z.unsqueeze(0), t.unsqueeze(0))
                 assert float(std.detach()) == 0.0, f"contrast expected std CE == 0 at m={m} {dtype}"
@@ -132,7 +132,7 @@ def test_example2_cancellation_exact_reference():
 
 
 def test_extreme_delta_row31_guarded():
-    # zero-weight teacher classes with huge positive d (RISK-012): guarded op must be finite + exact
+    # zero-weight teacher classes with huge positive d: guarded op must be finite + exact
     zT = torch.tensor([0.0, -0.1, -120.0, -120.0])
     zS = torch.tensor([0.0, -0.1, -20.0, -20.0])  # q mass on the p=0 classes
     zS64, zT64 = zS.double(), zT.double()

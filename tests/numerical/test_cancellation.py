@@ -28,7 +28,7 @@ def test_near_equality_matches_fp64(dtype):
         g = torch.autograd.grad(rs.soft_target_cross_entropy(zS32, zT.to(dtype), reduction="sum"), zS32)[0]
         ref = (torch.softmax(zS.detach().double(), -1) - torch.softmax(zT.double(), -1))
         # relative semantics at scales >= 1e-4 (the load-bearing regime): the absolute
-        # tolerance must not exceed the gradient's own magnitude (P3 audit finding)
+        # tolerance must not exceed the gradient's own magnitude
         err = float((g.detach().double() - ref).abs().max())
         gmag = float(ref.abs().max())
         tol = (1e-12 if dtype is torch.float64 else 1e-7)
@@ -86,7 +86,7 @@ def test_bf16_near_equality_measured_ceiling():
         gmag = float(ref.abs().max())
         if gmag > 0:
             worst_rel = max(worst_rel, float((g.double() - ref).abs().max()) / gmag)
-    # envelope note: measured 6.4e-3 (P3 audit, torch.softmax-based teacher probs) ->
+    # measured envelope: 6.4e-3 with the torch.softmax-based teacher probs ->
     # 1.7e-2 after the shared-evaluation change (different bf16 op sequence);
     # distribution-dependent. Pinned at 2e-2 with headroom.
     assert worst_rel < 2e-2, f"bf16 near-equality relative error {worst_rel:.3e} exceeds the measured ~1.7e-2 envelope"
@@ -104,7 +104,7 @@ def test_bf16_eq9_accuracy():
 
 
 def test_dead_row_routing_regression():
-    # RISK-012 corner (math-fidelity review Finding 1): teacher p underflows to exactly 0
+    # teacher p underflows to exactly 0 while the student carries mass there:
     # while the student carries mass there -> Eq 9 identity breaks for the whole row;
     # the honest gradient is the row-level fallback u = q - p.
     zT = torch.tensor([0.0, -120.0, -120.0], dtype=torch.float32)   # p = [1, 0, 0]
@@ -133,7 +133,7 @@ def test_mixed_dead_and_healthy_rows():
 
 
 def test_soft_target_none_reduction_and_masks():
-    # auditor test-gap: reduction='none' (rank-(r-1) grad_out path) + row-mask semantics
+    # reduction='none' with a row mask: per-row upstream path + mask semantics
     torch.manual_seed(9)
     zT = torch.randn(4, 6, dtype=torch.float64)
     zS = (zT + torch.randn(4, 6, dtype=torch.float64) * 0.3).requires_grad_(True)
@@ -157,7 +157,7 @@ def test_soft_target_none_reduction_and_masks():
 
 
 def test_soft_target_rank3_dim0():
-    # auditor test-gap: rank-3, class dim != last (per-row shape = logits without dim = (3, 5))
+    # rank-3 with a non-last class dim (per-row shape = logits without dim = (3, 5))
     torch.manual_seed(10)
     zT = torch.randn(2, 3, 5, dtype=torch.float64)
     zS = (zT + torch.randn(2, 3, 5, dtype=torch.float64) * 0.2).requires_grad_(True)
@@ -200,7 +200,7 @@ def test_dead_row_routing_dtypes(dtype):
 
 
 def test_dead_row_equality_exact_zero_regression():
-    # P3 math-verification Finding 1: the flagship exact-zero property must hold on
+    # the exact-zero property must hold on
     # teacher-underflow (dead) rows too - the student and teacher probability vectors
     # share one softmax evaluation, so equality is bitwise even where p has zeros.
     zT = torch.tensor([0.3, -0.7, -800.0])  # p_2 underflows to exactly 0 -> dead row

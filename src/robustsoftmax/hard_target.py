@@ -5,7 +5,7 @@ c_d = p*ln2 (bf16 ~5.5, fp32 ~16.6, fp64 ~36.7), standard implementations round
 the target logit's gradient to exactly 0 while non-target gradients survive,
 breaking the zero-sum property. The formulation here keeps e^{-m} in the
 numerator via log1p and makes the argmax/target slot an exact constant 0, so
-zero-sum gradients hold structurally (verified in docs/mathematical-foundations.md).
+zero-sum gradients hold structurally (derivation in docs/mathematical-foundations.md).
 """
 import torch
 
@@ -83,7 +83,7 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
     target gradient survive the fp32 precision cliff (standard implementations
     return exactly 0.0 there). Gradients come from ordinary autodiff through this
     formulation - the constant-0 target slot makes zero-sum gradients structural;
-    no custom backward is needed (verified to 4.4e-16 vs closed form in P1).
+    no custom backward is needed.
 
     Args:
         logits: tensor, any rank >= 1, dtype float64/float32/bfloat16. -inf is

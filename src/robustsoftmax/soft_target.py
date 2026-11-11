@@ -11,21 +11,20 @@ never subtracting nearly-equal probabilities:
     u_k = p_k * expm1(s_k)   if |s_k| < 1  else q_k - p_k      (fallback avoids 0 * inf)
     g_k  = u_k - q_k * sum_i u_i                      (exact zero-sum correction)
 
-Engineering rules beyond the paper's listing (all measured in P1, see
+Two rules go beyond the paper's listing (both from adversarial testing, see
 docs/numerical-failure-analysis.md):
 
-  * RISK-012: the interior normalizer is computed as
-    ``log1p(A)`` with ``A = sum_i p_i expm1(d_i)`` over positive-weight classes
-    (zero-weight classes contribute exactly 0 via a guarded d), falling back to a
-    zero-weight-excluded weighted LSE when ``A`` overflows - a naive all-class
-    max-shift is wrong (-inf at gap 150).
-  * RISK-013: ``s`` and ``g`` are computed under ``no_grad`` inside the custom
-    backward - never as live autograd through log(p) at p = 0.
+  * the interior normalizer ``log1p(A)`` with ``A = sum_i p_i expm1(d_i)`` runs
+    over positive-weight classes only (zero-weight classes contribute exactly 0
+    via a guarded d), falling back to a zero-weight-excluded weighted LSE when
+    ``A`` overflows - a naive all-class max-shift is wrong (-inf at gap 150);
+  * ``s`` and ``g`` are computed under ``no_grad`` inside the custom backward,
+    never as live autograd through ``log(p)`` at p = 0.
 
 The forward loss is the plain ``-sum p * log_softmax_fixed(z_S)``; the custom
 backward substitutes the numerically corrected student gradient and the exact
-teacher gradient -p * (log_q + L_row). Both are verified against fp64
-references in tests. Identical logits give the exactly-zero student gradient.
+teacher gradient -p * (log_q + L_row). Identical logits give the exactly-zero
+student gradient.
 """
 import torch
 
@@ -45,23 +44,20 @@ class _SoftTargetCE(torch.autograd.Function):
     """Forward: per-row soft-target CE. Backward: paper Eq 9 student gradient g
     (no_grad) + exact teacher gradient. Reduction/masking are applied by the
     caller so ordinary autograd handles their scaling. First-order only:
-    first-order only: double-backward attempts fail (autograd requires-grad
-    error; documented v0 limitation, pinned by test)."""
+    double-backward attempts fail (autograd requires-grad error; documented
+    v0 limitation, pinned by test)."""
 
     @staticmethod
     def forward(ctx, z_S, z_T, dim):
         with torch.no_grad():
             log_q = log_softmax_core(z_S, dim)
-            # Shared evaluation: p comes from OUR log-softmax, not torch.softmax, so
-            # q and p are bitwise-identical when z_S == z_T -- the exact-zero student
-            # gradient then holds on teacher-underflow (dead) rows too, where the
-            # row-level fallback u = q - p would otherwise expose a 1-ulp mismatch
-            # between the two evaluations (P3 math-verification Finding 1).
+            # p comes from our log-softmax rather than torch.softmax, so q and p are
+            # bitwise equal when z_S == z_T -- this keeps the student gradient exactly
+            # zero at equality even on teacher-underflow rows.
             p = torch.exp(log_softmax_core(z_T, dim))
             per_row = -(p * log_q).sum(dim=dim)
-        # P4 OPT-2: save the forward's probability tensors so the backward skips two
-        # log_softmax chains + two exps. Memory cost: 2 extra input-sized tensors
-        # (measured trade-off in docs/p4-optimization-decisions.md).
+        # Save the forward's probabilities; the backward then skips two log-softmax
+        # chains and two exps (at the cost of holding two input-sized tensors).
         ctx.save_for_backward(z_S, z_T, p, log_q)
         ctx.dim = dim
         return per_row
@@ -71,23 +67,19 @@ class _SoftTargetCE(torch.autograd.Function):
     def backward(ctx, grad_out):
         z_S, z_T, p, log_q = ctx.saved_tensors
         dim = ctx.dim
-        with torch.no_grad():                      # RISK-013: no live autograd here
-            z_S, z_T, p, log_q = ctx.saved_tensors
+        with torch.no_grad():  # no live autograd through log(p) at p = 0
             q = torch.exp(log_q)
             delta = z_S - z_T
             d = delta - (p * delta).sum(dim=dim, keepdim=True)
             w = p > 0
-            d_pos = torch.where(w, d, torch.zeros_like(d))       # zero-weight classes contribute exactly 0
-            # A >= 0 in exact arithmetic; fp summation can give +-few-ulp (measured -3.5e-17),
-            # harmless: log1p is exact for A > -1 and NaN requires A <= -1 (unreachable).
-            # inf only if a p>0 class has d ~> 88.
+            d_pos = torch.where(w, d, torch.zeros_like(d))  # zero-weight classes contribute exactly 0
+            # A >= 0 in exact arithmetic (fp summation may land +-few-ulp away, which
+            # log1p tolerates); it overflows only if a p>0 class has d ~> 88.
             A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)
-            # Per-row interior (row 31): log1p(A) is the relative-precision path (near-equality
-            # regime); the zero-weight-excluded weighted LSE takes over per-row when A overflows.
-            # P4 M5 gate (measured): when NO row has an overflowing A, the LSE result is
-            # discarded by the per-row select below in every entry -- skipping its computation
-            # is bit-identical (the gate only avoids computing a value that is thrown away),
-            # and saves ~5 tensor ops per backward in the common regime.
+            # log1p(A) keeps relative precision near equality; the zero-weight-excluded
+            # weighted LSE below takes over per-row when A overflows. When no row
+            # overflows, the LSE result would be discarded by the select, so it is
+            # skipped outright (bit-identical, saves ~5 ops).
             if bool(torch.isfinite(A).all()):
                 interior = torch.log1p(A)
             else:
@@ -99,20 +91,18 @@ class _SoftTargetCE(torch.autograd.Function):
             s = d - interior
             s_safe = torch.where(s.abs() < 1, s, torch.zeros_like(s))
             u_eq9 = torch.where(s.abs() < 1, p * torch.expm1(s_safe), q - p)
-            # RISK-012 corner (measured): when a teacher probability underflows to exactly 0,
-            # the materialized p no longer satisfies the Eq 9 identity (the underflowed mass
-            # times e^d can be O(1)), giving silently wrong O(1) gradients. The honest
-            # gradient for such rows is the row-level fallback u = q - p - the same routing
-            # the paper's own unguarded listing reaches via its NaN -> |s|>=1 path.
+            # When a teacher probability underflows to exactly 0, the materialized p
+            # breaks the Eq 9 identity (underflowed mass times e^d can be O(1) and
+            # silently wrong), so such rows fall back to u = q - p - the same routing
+            # the paper's own unguarded listing reaches via its NaN -> |s| >= 1 path.
             dead = (p == 0).any(dim=dim, keepdim=True)
             u = torch.where(dead, q - p, u_eq9)
             g = u - q * u.sum(dim=dim, keepdim=True)
-            # Exact teacher gradient of the forward loss: dL_row/dz_T = -p * (log_q + L_row).
+            # Exact teacher gradient: dL_row/dz_T = -p * (log_q + L_row).
             L_row = -(p * log_q).sum(dim=dim)
             g_T = -p * (log_q + L_row.unsqueeze(dim))
-        # grad_out is per-row (rank = z_S.dim()-1) for the 'none' path downstream of the
-        # mask/reduction, or 0-dim for sum/mean; unsqueezing at the class dim broadcasts
-        # both correctly against the per-class gradient (auditor finding 5, test-covered).
+        # grad_out is per-row for 'none' or 0-dim for sum/mean; unsqueezing at the
+        # class dim broadcasts both correctly against the per-class gradient.
         go = grad_out.unsqueeze(dim)
         return go * g, go * g_T, None
 
@@ -123,11 +113,10 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
     The student gradient is the paper's cancellation-free Eq 9 gradient g; it is
     **exactly zero** when student and teacher logits are identical. At tiny logit
     differences it matches the fp64 q - p reference to ~1e-12 (fp64), ~1e-7
-    relative (fp32), and ~1.7e-2 relative (bf16, measured 8-bit accumulated
-    rounding; envelope is distribution-dependent, pinned by test at 2e-2) - regimes where the standard ``softmax(z_S) - softmax(z_T)`` fails
-    catastrophically. The teacher gradient is the exact
-    derivative of the forward loss wrt the teacher logits (detach the teacher
-    yourself if you want a frozen teacher).
+    relative (fp32), and ~1.7e-2 relative (bf16) - regimes where the standard
+    ``softmax(z_S) - softmax(z_T)`` fails catastrophically. The teacher gradient
+    is the exact derivative of the forward loss wrt the teacher logits (detach
+    the teacher yourself if you want a frozen teacher).
 
     Args:
         student_logits: tensor, any rank >= 1, dtype float64/float32/bfloat16; finite.
@@ -177,9 +166,8 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
     if isinstance(temperature, (bool, torch.Tensor)) or not isinstance(temperature, (int, float)) or not temperature > 0:
         raise ValueError(f"temperature must be a positive Python scalar (int/float), got {temperature!r}")
     if temperature == 1.0:
-        # Save the user's own tensors: in-place mutation between forward and backward
-        # then fires torch's version guard instead of silently returning stale
-        # gradients (a /1.0 copy would shield it). Division is a no-op at T=1.
+        # Save the user's tensors directly so in-place mutation between forward and
+        # backward fires torch's version guard instead of returning stale gradients.
         z_S, z_T = student_logits, teacher_logits
     else:
         z_S, z_T = student_logits / temperature, teacher_logits / temperature

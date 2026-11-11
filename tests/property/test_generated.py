@@ -1,4 +1,4 @@
-"""Deterministic property/generation suite (P3-M4).
+"""Deterministic property/generation suite.
 
 Design (mission §7): no Hypothesis — a seeded, fully deterministic case matrix
 covers the bounded generation space without a new dependency. Every case has a
@@ -13,7 +13,7 @@ Tolerances per docs/testing-strategy.md §0, scaled for bf16 (8-bit precision):
 fp64 rtol 1e-12 / fp32 rtol 1e-6 / bf16 rtol 5e-2 + atol 5e-3 against the fp64
 oracle of the same values (the operative allclose criterion is atol +
 rtol·|ref|; measured bf16 large-spread gradient error reaches 0.044 abs /
-0.65 rel on small entries — Agent 9 Finding 3 — so bf16 large-spread uses
+0.65 rel on small entries, so bf16 large-spread uses
 rtol 3e-1 + atol 3e-2). Zero-sum bound 8·finfo(dtype).eps·max|g|.
 """
 import math
@@ -71,7 +71,7 @@ def build_cases():
                         )
                         z = z + spec.to(dtype) * 3.0  # spec dominates the random jitter
                         if kind == "near-tie":
-                            # Agent 9 Finding 1: the +-1e-6 pattern must be applied AFTER
+                            # the +-1e-6 tie pattern must be applied AFTER
                             # scaling/jitter, or jitter (sd 2.8) swamps it. Force classes
                             # 0 and 1 into a true near-tie (1 dtype-ulp apart at class 0's
                             # magnitude; collapses to equal in bf16 where the ulp rounds).

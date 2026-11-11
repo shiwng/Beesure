@@ -268,7 +268,7 @@ def test_no_grad_forward():
 
 
 def test_p4_layout_parity_characterization():
-    # P4 equivalence audit Finding 1 (HIGH -> resolved by contract correction):
+    # The P4 layout adapter reassociates sums, so dim!=last results differ from the
     # the P4 layout adapter changes summation reassociation, so dim!=last results on
     # long class axes differ from the pre-P4 strided computation by 1-2 ulp. This test
     # pins the POST-P4 parity contract: (a) agreement with the pre-P4 strided formula

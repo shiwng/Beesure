@@ -1,4 +1,4 @@
-"""P3-M9: bounded optimizer-interaction experiment (mission §13).
+"""Bounded optimizer-interaction experiment.
 
 Reproduces the paper's slingshot/precision mechanism (Sec. 4-5) with a small
 LINEAR model on a fixed amplified input: logits = W x, so weight decay bounds
