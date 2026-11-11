@@ -6,9 +6,43 @@ Numerically robust `softmax`, `log_softmax`, and cross-entropy for PyTorch — i
 
 The four operations are implemented, tested (61/61 tests green, `gradcheck`-verified), and installable:
 
-```python
-.venv/bin/python -m pip install -e .
+## Installation
+
+```bash
+python -m pip install robustsoftmax   # from PyPI once published (not yet — P5 prepares, owner publishes)
+# or from a local checkout:
+python -m pip install .
 ```
+
+Requires Python ≥ 3.10 and PyTorch ≥ 2.0. Runtime dependency: torch only.
+
+## Quickstart (executed from an installed wheel)
+
+```python
+import torch, robustsoftmax as rs
+
+z = torch.tensor([9.0, -9.0, -9.0])            # target class dominates by ~17 nats
+
+p = rs.softmax(z)                               # probabilities: [1.0, 1.523e-08, 1.523e-08]
+lp = rs.log_softmax(z)                          # target log-prob -3.046e-08 (native: exactly 0.0)
+loss = rs.cross_entropy(z, torch.tensor(0))     # 3.046e-08 (native: exactly 0.0)
+
+# distillation: exactly-zero student gradient at identical logits
+zT = torch.tensor([2.0, 1.0, 0.0])
+zS = zT.clone().requires_grad_(True)
+g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), zS)[0]
+assert (g == 0).all()                           # native: non-zero noise
+```
+
+## Support matrix (details: docs/p5-compatibility.md)
+
+| | CPU | MPS (Apple Silicon) | CUDA |
+|---|---|---|---|
+| fp64 | ✅ tested | ❌ torch limitation | ⚠️ not tested |
+| fp32 / bf16 | ✅ tested | ✅ tested | ⚠️ not tested |
+| fp16 | ❌ rejected by policy | ❌ | ❌ |
+
+Windows/Linux: pure-Python over torch ops; CI validates (see `.github/workflows/ci.yml`); not yet hand-validated.
 
 ```python
 import torch, robustsoftmax as rs
