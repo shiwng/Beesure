@@ -223,7 +223,7 @@ def test_temperature_1_mutation_guard_fires():
     with pytest.raises(RuntimeError, match="modified"):
         loss.backward()  # T=1 saves the user's tensor -> version guard fires
     # T != 1: copy shields the guard (documented staleness caveat - characterization)
-    zS2 = torch.randn(3, 4, dtype=torch.float64).requires_grad_(True)
+    zS2 = torch.randn(3, 4, dtype=torch.float64) * torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
     loss2 = rs.soft_target_cross_entropy(zS2, zT, temperature=2.0, reduction="sum")
     zS2.mul_(2.0)
     loss2.backward()  # must NOT raise (stale by construction, documented limitation)

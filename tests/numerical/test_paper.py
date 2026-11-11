@@ -53,8 +53,10 @@ def test_cliff_phenomenon(dtype):
         loss = rs.cross_entropy(zr, t)
         g = torch.autograd.grad(loss, zr)[0]
         if m > cliff:
-            if dtype is not torch.bfloat16 and m > cliff + math.log(K - 1) + 1.0:
-                # std collapses once (K-1)*e^{-m} drops below half an ulp at 1.0
+            # native collapse onset depends on K: the added denominator mass is
+            # (K-1)*e^{-m} (Agent 9 Finding 7: measured transitions sit slightly
+            # BELOW c_d at K=3 - fp64 36.09, fp32 15.99)
+            if dtype is not torch.bfloat16 and (K - 1) * math.exp(-m) <= 0.5 * torch.finfo(dtype).eps:
                 std = torch.nn.functional.cross_entropy(z.unsqueeze(0), t.unsqueeze(0))
                 assert float(std.detach()) == 0.0, f"contrast expected std CE == 0 at m={m} {dtype}"
             assert float(loss.detach()) > 0.0  # fixed loss preserved past the cliff

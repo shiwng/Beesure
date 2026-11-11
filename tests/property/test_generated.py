@@ -10,8 +10,11 @@ or closed forms (hard-CE gradient = q − p). Native fp32/bf16 torch is used onl
 as a behavior contrast in known-broken regimes, never as an oracle.
 
 Tolerances per docs/testing-strategy.md §0, scaled for bf16 (8-bit precision):
-fp64 rtol 1e-12 / fp32 rtol 1e-6 / bf16 rtol 5e-2 against the fp64 oracle of
-the same values; zero-sum bound 8·finfo(dtype).eps·max|g|.
+fp64 rtol 1e-12 / fp32 rtol 1e-6 / bf16 rtol 5e-2 + atol 5e-3 against the fp64
+oracle of the same values (the operative allclose criterion is atol +
+rtol·|ref|; measured bf16 large-spread gradient error reaches 0.044 abs /
+0.65 rel on small entries — Agent 9 Finding 3 — so bf16 large-spread uses
+rtol 3e-1 + atol 3e-2). Zero-sum bound 8·finfo(dtype).eps·max|g|.
 """
 import math
 
@@ -67,6 +70,16 @@ def build_cases():
                             [-1 if i == dp else 1 for i in range(rank)]
                         )
                         z = z + spec.to(dtype) * 3.0  # spec dominates the random jitter
+                        if kind == "near-tie":
+                            # Agent 9 Finding 1: the +-1e-6 pattern must be applied AFTER
+                            # scaling/jitter, or jitter (sd 2.8) swamps it. Force classes
+                            # 0 and 1 into a true near-tie (1 dtype-ulp apart at class 0's
+                            # magnitude; collapses to equal in bf16 where the ulp rounds).
+                            z0 = z.select(dp, 0).double().clone()
+                            step = torch.where(z0 > 0, torch.full_like(z0, math.inf), torch.full_like(z0, -math.inf))
+                            z1 = torch.nextafter(z0, step).to(dtype)
+                            z.select(dp, 0).copy_(z0.to(dtype))
+                            z.select(dp, 1).copy_(z1)
                         cases.append({
                             "id": f"{kid:03d}-r{rank}-k{K}-{kind}-{str(dtype).split('.')[-1]}-dim{dim_pos}",
                             "z": z, "dtype": dtype, "dim": dim_pos, "K": K, "rank": rank, "kind": kind,
@@ -116,7 +129,11 @@ def test_softmax_matches_fp64_oracle_and_normalizes(case_id):
     assert torch.allclose(p.double(), ref, rtol=RTOL[dtype], atol=ATOL[dtype]), case_id
     assert bool((p >= 0).all()), case_id
     row_sum = p.sum(dim=dim)
-    assert bool(((row_sum - 1).abs() <= 8 * torch.finfo(dtype).eps * c["K"] + 1e-6).all()), case_id
+    # Agent 9 Finding 4: the bound must be value-scaled; 8*eps*K is vacuous for bf16
+    # at K=64 (bound 4.0). Use the max probability magnitude as the scale.
+    scale = float(p.abs().max()) + 1e-30
+    bound = (8 * torch.finfo(dtype).eps * max(scale, 1e-30) + 1e-6) if dtype is not torch.bfloat16 else 5e-2
+    assert bool(((row_sum - 1).abs() <= bound).all()), f"{case_id} row_sum {row_sum.tolist()}"
 
 
 @pytest.mark.parametrize("case_id", CASE_IDS)
@@ -161,7 +178,9 @@ def test_hard_ce_grad_matches_closed_form_and_zero_sum(case_id):
 
 
 @pytest.mark.parametrize("case_id", [c["id"] for c in CASES if c["rank"] == 2])
-def test_soft_target_student_grad_matches_closed_form(case_id):
+def test_soft_target_student_and_teacher_grads(case_id):
+    # Agent 9 Finding 5: student AND teacher gradients + zero-sum correction coverage
+    # (MUT-D 'g = u' previously escaped the whole generated suite).
     c = BY_ID[case_id]
     if c["kind"] in ("dominant-target",) and c["dtype"] is torch.bfloat16:
         pytest.skip("bf16 quantization of large margins: covered by dedicated bf16 tests")
@@ -169,13 +188,24 @@ def test_soft_target_student_grad_matches_closed_form(case_id):
     zT = z.double()
     zS = (zT + torch.randn(zT.shape, generator=torch.Generator().manual_seed(SEED + int(c["id"].split("-")[0]))) * 1e-3).to(dtype)
     zS_r = zS.requires_grad_(True)
-    g = torch.autograd.grad(rs.soft_target_cross_entropy(zS_r, zT.to(dtype), dim=dim, reduction="sum"), zS_r)[0]
+    zT_r = zT.to(dtype).requires_grad_(True)
+    loss = rs.soft_target_cross_entropy(zS_r, zT_r, dim=dim, reduction="sum")
+    g, gT = torch.autograd.grad(loss, (zS_r, zT_r))
     ref = torch.softmax(zS.double(), dim=dim) - torch.softmax(zT.double(), dim=dim)
     if dtype is torch.bfloat16:
         rtol, atol = (3e-1, 3e-2) if c["kind"] == "large-spread" else (RTOL[dtype], 3e-2)
     else:
         rtol, atol = RTOL[dtype], ATOL[dtype]
     assert torch.allclose(g.double(), ref, rtol=rtol, atol=atol), case_id
+    # teacher gradient: exact derivative of the forward loss (independent fp64 autodiff)
+    zS64 = zS.double().requires_grad_(True)
+    zT64 = zT.double().requires_grad_(True)
+    l64 = -(torch.softmax(zT64, dim=dim) * torch.log_softmax(zS64, dim=dim)).sum(dim=dim)
+    gT_ref = torch.autograd.grad(l64.sum(), (zS64, zT64))[1]
+    assert torch.allclose(gT.double(), gT_ref, rtol=RTOL[dtype], atol=ATOL[dtype]), f"{case_id} teacher"
+    # zero-sum correction coverage (MUT-D: g = u would keep near-zero-sum here only
+    # coincidentally for fp64; the assert pins the structural property per dtype)
+    assert zerosum_ok(g), f"zero-sum violated: {case_id} sum={float(g.sum()):.3e}"
 
 
 def test_generated_case_count_recorded():
