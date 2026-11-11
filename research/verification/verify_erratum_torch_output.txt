@@ -1,0 +1,16 @@
+torch 2.15.0
+
+s = 0.0  (all non-max exponentials underflow/are -inf -> 0)
+variant A  log1p(s):        loss=0.0  z.grad=[0.0, 0.0, 0.0]  finite=True
+variant B  softplus(log s): loss=0.0  z.grad=[nan, nan, nan]  NaN=True
+RISK-001 CONFIRMED with real autodiff: forwards agree (0.0), backward NaNs only via log(0).
+
+tied maxima [3.0, 3.0, 1.0]: fixed grad [-0.40493159250044364, -0.4049315925004435, 0.8098631850008872] == torch grad [-0.4049315925004435, -0.4049315925004435, 0.809863185000887] -> True
+tied maxima [1.0, 3.0, 3.0, 3.0]: fixed grad [0.8273418680800149, -0.27578062269333814, -0.27578062269333836, -0.27578062269333836] == torch grad [0.827341868080015, -0.27578062269333814, -0.27578062269333814, -0.27578062269333814] -> True
+tied maxima [2.0, 2.0, 2.0]: fixed grad [0.0, 0.0, 0.0] == torch grad [0.0, 0.0, 0.0] -> True
+(2a) tied maxima: fixed implementation gradients correct vs torch reference
+
+(2b) K=1: log_softmax=[[0.0]] grad=[0.0] -> defined (loss 0, prob 1, grad 0)
+(2c) all-(−inf) row: z − z.max() = [nan, nan]  -> NaN; API must raise ValueError, not return this
+
+All erratum/edge probes passed.

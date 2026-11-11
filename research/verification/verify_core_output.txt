@@ -1,0 +1,79 @@
+== 1. Precision cliffs: smallest m with 1 + 2^-m == 1.0 ==
+    bf16: m=8 -> c16 = 5.55
+    fp32: m=24 -> c32 = 16.64
+    fp64: m=53 -> c64 = 36.74
+[PASS] 1a. bf16 cliff ~5.5 (paper)
+       c16 = 5.545
+[PASS] 1b. fp32 cliff ~16.6 (paper)
+       c32 = 16.636
+[PASS] 1c. fp64 cliff ~36.7 (paper)
+       c64 = 36.737
+== 2. Example 1: z=[9,-9,-9], t=0, fp32 (Softmax Collapse) ==
+    true margin m = 18 - ln2 = 17.3069;  e^-m = 3.0460e-08
+    std  log_softmax: [  0. -18. -18.]   fixed: [-3.0459958e-08 -1.8000000e+01 -1.8000000e+01]
+    std  CE loss: -0.0   fixed CE loss: 3.0459958111350716e-08
+[PASS] 2a. std log_softmax target rounds to 0.0
+       got np.float32(0.0)
+[PASS] 2b. fixed log_softmax target = -3.046e-8
+       got np.float32(-3.0459958e-08)
+[PASS] 2c. std CE loss rounds to 0.0 (bug)
+       got np.float32(-0.0)
+[PASS] 2d. fixed CE loss = 3.046e-8 (matches paper)
+       got np.float32(3.0459958e-08)
+    std  grads: [0.0000000e+00 1.5229979e-08 1.5229979e-08]  sum = 3.045996e-08
+    fixed grads: [-3.0459958e-08  1.5229979e-08  1.5229979e-08]  sum = 0.000e+00
+[PASS] 2e. std target grad collapses to 0
+       got np.float32(0.0)
+[PASS] 2f. std grads do NOT sum to 0 (Eq 4)
+       sum = 3.0460e-08 vs e^-m = 3.0460e-08
+[PASS] 2g. fixed grads sum to 0
+       sum = 0.000e+00
+[PASS] 2h. fixed target grad ~ -e^-m
+[PASS] 2i. fixed fp32 loss matches fp64 reference
+       fp32 3.045996e-08 vs fp64 3.045996e-08
+== 3. Example 2: soft-target cancellation, fp32 ==
+    fp32-stored perturbation delta = [-1.1920929e-07  1.1920929e-07  0.0000000e+00]  (1e-7 quantizes to 2^-23 near 1.0/2.0)
+    exact  (fp64 ref): [-4.59550430e-08  4.14419017e-08  4.51314180e-09]
+    fixed  (fp32)    : [-4.5955044e-08  4.1441904e-08  4.5131423e-09]
+    std    (fp32)    : [-5.9604645e-08  2.9802322e-08  0.0000000e+00]
+[PASS] 3a. fixed soft-target grad matches fp64 exact
+       max rel diff = 1.11e-07
+[PASS] 3b. fixed soft-target grad sums to 0
+       sum = 2.22e-15
+[PASS] 3c. standard grad deviates from exact (>25% on some entry)
+       max rel err = 1.00e+00
+[PASS] 3d. standard grad does not sum to 0
+       sum = -2.98e-08
+[PASS] 3e. exact grad reproduces paper's printed values
+       computed [-4.59550430e-08  4.14419017e-08  4.51314180e-09] vs paper [-4.596e-08  4.144e-08  4.513e-09]
+== 4. Eq 9 identities, fp64, 1000 random draws ==
+[PASS] 4a. s == log(q/p) to fp64 precision
+       max err = 3.66e-15
+[PASS] 4b. u == q - p to fp64 precision
+       max err = 5.41e-16
+[PASS] 4c. sum(g) == 0
+       max |sum| = 1.11e-16
+[PASS] 4d. g exactly 0 when z_S == z_T
+== 5. Hard-target CE vs -log_softmax (incl. target not max), 2000 draws ==
+[PASS] 5a. paper CE == -log_softmax[t] in fp32 (incl. target not max)
+       max abs diff = 1.91e-06
+[PASS] 5b. paper CE form == direct LSE form in fp64
+       max abs diff = 3.55e-15
+== 6. Erratum: softplus(log s) vs log1p(s) at s = 0 ==
+    forward: log1p(0) = 0.0, softplus(log 0) = log(1+exp(-inf)) = 0.0
+    backward: log1p'(0) = 1.0;  softplus'(log s)|s=0 = (0.0) * (1/s = inf) = nan
+[PASS] 6a. forwards agree (= 0)
+[PASS] 6b. log1p backward is finite (1.0)
+[PASS] 6c. softplus(log s) backward is NaN
+       0 * inf = NaN -> parameter gradients become NaN
+[PASS] 6d. fixed impl forward on [0,-inf,-inf]: target log-prob finite (0)
+       s = 0.0, out_target = 0.0
+== 7. Margin equilibrium m*(eps) ~ log(1/eps) vs Table 1 ==
+    eps=1e-08: log(1/eps) = 18.42;  Table 1 final margin = 17.9  (delta = -0.52)
+    eps=1e-12: log(1/eps) = 27.63;  Table 1 final margin = 27.4  (delta = -0.23)
+    eps=1e-16: log(1/eps) = 36.84;  Table 1 final margin = 36.8  (delta = -0.04)
+[PASS] 7a. Table 1 margins consistent with log(1/eps) (within 0.55)
+[PASS] 7b. fp32 exponent underflow ~ m=88 (paper claim)
+       min normal fp32 = 2^-126 -> m = 126*ln2 = 87.34; denormal min 2^-149 -> m = 103.28
+
+===== SUMMARY: 29/29 checks passed =====

@@ -1,0 +1,10 @@
+torch 2.15.0
+
+1. hard CE autograd grad vs closed form (500 draws, 439 target-not-max): max |diff| = 4.44e-16
+2. m~29.3 fp32: std CE loss=0.0 grad_sum=1.872e-13 | fixed grad=[-1.8715245824439675e-13, 9.357622912219837e-14, 9.357622912219837e-14] grad_sum=0.000e+00
+3. delta=+-50: s = [1.0986137390136719, -98.90138244628906, -48.90138626098633] (|s_0|>=1 -> fallback) | g = [0.6666666865348816, -0.3333333432674408, -0.3333333432674408]
+   vs fp64 q-p reference = [0.6666666865348816, -0.3333333432674408, -0.3333333432674408]
+4. z_S == z_T: g = [0.0, 0.0, 0.0] (exactly zero: True)
+5. bf16 delta=+-0.1: g finite=True sum=6.10e-05
+
+All auditor-blind-spot checks passed.
