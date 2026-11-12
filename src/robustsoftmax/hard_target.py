@@ -11,6 +11,7 @@ import torch
 
 from .numerics import (
     check_all_neg_inf_rows,
+    check_class_dim,
     check_float,
     check_mask,
     log_softmax_core,
@@ -50,6 +51,7 @@ def log_softmax(z, dim=-1, mask=None):
     """
     d = normalize_dim(dim, z.dim())
     validate_logits(z, "logits")
+    check_class_dim(z, d)
     if mask is not None:
         m = check_mask(mask, z, "mask")
         z_work = torch.where(m, z, torch.full_like(z, float("-inf")))
@@ -112,6 +114,7 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
     """
     d = normalize_dim(dim, logits.dim())
     validate_logits(logits, "logits")
+    check_class_dim(logits, d)
     if targets.dtype == torch.bool or torch.is_floating_point(targets):
         raise TypeError(f"targets must be integer class indices, got {targets.dtype}")
     t_shape = tuple(s for i, s in enumerate(logits.shape) if i != d)

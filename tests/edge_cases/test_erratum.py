@@ -1,4 +1,7 @@
 """Erratum and degenerate-input regressions (RISK-001/002/003; docs/edge-case-matrix.md)."""
+import math
+
+import pytest
 import torch
 
 import robustsoftmax as rs
@@ -96,3 +99,38 @@ def test_invalid_target_torch_contrast():
     except IndexError:
         torch_kind = "IndexError"
     assert torch_kind == "IndexError"
+
+
+def test_empty_class_dimension_rejected():
+    # P6 audit: K=0 leaked raw torch IndexError/RuntimeError from different ops;
+    # now every op raises the documented ValueError.
+    with pytest.raises(ValueError, match="empty class dimension"):
+        rs.softmax(torch.randn(3, 0))
+    with pytest.raises(ValueError, match="empty class dimension"):
+        rs.log_softmax(torch.randn(3, 0))
+    with pytest.raises(ValueError, match="empty class dimension"):
+        rs.cross_entropy(torch.randn(3, 0), torch.empty(3, dtype=torch.long))
+    with pytest.raises(ValueError, match="empty class dimension"):
+        rs.soft_target_cross_entropy(torch.randn(3, 0), torch.randn(3, 0))
+
+
+def test_empty_batch_mean_rejected_sum_zero():
+    # P6 audit: 'mean' over a 0-row batch silently returned NaN.
+    z = torch.empty(0, 5)
+    with pytest.raises(ValueError, match="zero rows"):
+        rs.cross_entropy(z, torch.empty(0, dtype=torch.long), reduction="mean")
+    with pytest.raises(ValueError, match="zero rows"):
+        rs.soft_target_cross_entropy(z, z, reduction="mean")
+    assert rs.cross_entropy(z, torch.empty(0, dtype=torch.long), reduction="sum").item() == 0.0
+
+
+def test_extreme_temperature_rejected():
+    # P6 audit: a denormal-small temperature overflows the division to inf/NaN AFTER
+    # the raw-input validation; the scaled logits are now re-validated and raise.
+    zT = torch.randn(3)
+    with pytest.raises(ValueError, match="student_logits contains NaN or [+]inf"):
+        rs.soft_target_cross_entropy(zT, zT, temperature=5e-324, reduction="sum")
+    # temperature=inf divides logits to exactly 0.0 -> uniform softmax, a finite
+    # result (log K) and the T -> inf limit; no error is raised there.
+    loss = rs.soft_target_cross_entropy(zT, zT, temperature=float("inf"), reduction="sum")
+    assert abs(float(loss) - math.log(3.0)) < 1e-6

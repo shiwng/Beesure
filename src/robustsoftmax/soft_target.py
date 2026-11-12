@@ -30,6 +30,7 @@ import torch
 
 from .numerics import (
     check_float,
+    check_class_dim,
     check_mask,
     log_softmax_core,
     normalize_dim,
@@ -148,6 +149,7 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
     d = normalize_dim(dim, student_logits.dim())
     validate_logits(student_logits, "student_logits")
     validate_logits(teacher_logits, "teacher_logits")
+    check_class_dim(student_logits, d)
     if student_logits.dtype != teacher_logits.dtype:
         raise ValueError(
             f"student_logits dtype {student_logits.dtype} must equal teacher_logits dtype "
@@ -171,6 +173,10 @@ def soft_target_cross_entropy(student_logits, teacher_logits, dim=-1, reduction=
         z_S, z_T = student_logits, teacher_logits
     else:
         z_S, z_T = student_logits / temperature, teacher_logits / temperature
+        # An extreme temperature can overflow the division to inf/NaN; validation
+        # ran on the raw logits, so re-check the scaled ones.
+        validate_logits(z_S, "student_logits")
+        validate_logits(z_T, "teacher_logits")
     per_row = _SoftTargetCE.apply(z_S, z_T, d)
     valid = None if mask is None else check_mask(mask, per_row, "mask").expand(per_row.shape)
     return reduce_rows(per_row, reduction, valid)

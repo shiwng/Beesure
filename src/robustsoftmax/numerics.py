@@ -64,6 +64,12 @@ def check_mask(mask, target, name="mask"):
     return mask
 
 
+def check_class_dim(z, dim, name="logits"):
+    """The class dimension must be non-empty; softmax over zero classes is undefined."""
+    if z.shape[dim] == 0:
+        raise ValueError(f"{name} has an empty class dimension (size 0 at dim {dim})")
+
+
 def check_all_neg_inf_rows(z, dim, name="logits"):
     """A row where every logit is -inf has no defined softmax: reject."""
     all_neg = bool((z == float("-inf")).all(dim=dim).any())
@@ -85,6 +91,8 @@ def reduce_rows(per_row, reduction, valid):
         return per_row.sum() if valid is None else (per_row * valid.to(per_row.dtype)).sum()
     if reduction == "mean":
         if valid is None:
+            if per_row.numel() == 0:
+                raise ValueError("reduction='mean' over zero rows is undefined; use reduction='sum' (which gives 0)")
             return per_row.mean()
         n = int(valid.sum())
         if n == 0:
@@ -96,7 +104,8 @@ def reduce_rows(per_row, reduction, valid):
 def log_softmax_core(z, dim):
     """Paper Eq 5 log-softmax: argmax slot exact constant 0, log1p of non-max exponentials.
 
-    Assumes validate_logits + check_all_neg_inf_rows have run, so z is finite-or-(-inf)
+    Assumes validate_logits, check_class_dim, and check_all_neg_inf_rows have run, so
+    z is finite-or-(-inf)
     with at least one finite entry per row: z - z_max never produces NaN, exp never
     overflows, and log1p's argument s >= 0 (s = 0 -> derivative 1, the erratum-safe path).
 
