@@ -53,14 +53,11 @@ class _SoftTargetCE(torch.autograd.Function):
     def forward(ctx, z_S, z_T, dim):
         with torch.no_grad():
             log_q = log_softmax_core(z_S, dim)
-            # p comes from our log-softmax rather than torch.softmax, so q and p are
-            # bitwise equal when z_S == z_T -- this keeps the student gradient exactly
-            # zero at equality even on teacher-underflow rows.
+            # shared softmax evaluation keeps q == p bitwise at equality
             p = torch.exp(log_softmax_core(z_T, dim))
             zero = torch.zeros((), dtype=p.dtype, device=p.device)
             per_row = -torch.where(p > 0, p * log_q, zero).sum(dim=dim)
-        # Save the forward's probabilities; the backward then skips two log-softmax
-        # chains and two exps (at the cost of holding two input-sized tensors).
+        # saved for the backward, which would otherwise recompute them
         ctx.save_for_backward(z_S, z_T, p, log_q)
         ctx.dim = dim
         return per_row
@@ -74,7 +71,7 @@ class _SoftTargetCE(torch.autograd.Function):
         grad_S = None
         grad_T = None
         go = grad_out.unsqueeze(dim)
-        with torch.no_grad():  # no live autograd through log(p) at p = 0
+        with torch.no_grad():  # never differentiate through log(p) at p = 0
             zero = torch.zeros((), dtype=p.dtype, device=p.device)
             if need_S:
                 q = torch.exp(log_q)
@@ -82,12 +79,7 @@ class _SoftTargetCE(torch.autograd.Function):
                 d = delta - (p * delta).sum(dim=dim, keepdim=True)
                 w = p > 0
                 d_pos = torch.where(w, d, zero)  # zero-weight classes contribute exactly 0
-                # A >= 0 in exact arithmetic (fp summation may land +-few-ulp away, which
-                # log1p tolerates); it overflows only if a p>0 class has d ~> 88.
-                A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)
-                # log1p(A) keeps relative precision near equality; the zero-weight-excluded
-                # weighted LSE below takes over per-row when A overflows. When no row
-                # overflows (eager mode), skip the LSE outright (bit-identical, saves ~5 ops).
+                A = (p * torch.expm1(d_pos)).sum(dim=dim, keepdim=True)  # overflows only if a p>0 class has d ~> 88
                 if not _is_compiling() and bool(torch.isfinite(A).all()):
                     interior = torch.log1p(A)
                 else:
@@ -99,18 +91,13 @@ class _SoftTargetCE(torch.autograd.Function):
                 s = d - interior
                 s_safe = torch.where(s.abs() < 1, s, zero)
                 u_eq9 = torch.where(s.abs() < 1, p * torch.expm1(s_safe), q - p)
-                # When a teacher probability underflows to exactly 0, the materialized p
-                # breaks the Eq 9 identity (underflowed mass times e^d can be O(1) and
-                # silently wrong), so such rows fall back to u = q - p - the same routing
-                # the paper's own unguarded listing reaches via its NaN -> |s| >= 1 path.
+                # dead rows (some p == 0) break the identity; fall back to q - p
                 dead = (p == 0).any(dim=dim, keepdim=True)
                 u = torch.where(dead, q - p, u_eq9)
                 g = u - q * u.sum(dim=dim, keepdim=True)
                 grad_S = go * g
             if need_T:
-                # Exact teacher gradient: dL_row/dz_T = -p * (log_q + L_row).
-                # Guard p == 0 and -inf log_q (from finite extreme-spread z_S) so
-                # 0 * (-inf) or (-inf) + (+inf) never produces NaN.
+                # exact teacher gradient, guarded so 0 * (-inf) never produces NaN
                 safe_log_q = torch.where(
                     torch.isneginf(log_q),
                     torch.full_like(log_q, torch.finfo(log_q.dtype).min),
@@ -192,8 +179,7 @@ def soft_target_cross_entropy(
     if isinstance(temperature, (bool, torch.Tensor)) or not isinstance(temperature, (int, float)) or not temperature > 0:
         raise ValueError(f"temperature must be a positive Python scalar (int/float), got {temperature!r}")
     if temperature == 1.0:
-        # Save the user's tensors directly so in-place mutation between forward and
-        # backward fires torch's version guard instead of returning stale gradients.
+        # user tensors saved directly, so in-place mutation fires the version guard
         z_S, z_T = student_logits, teacher_logits
     else:
         z_S, z_T = student_logits / temperature, teacher_logits / temperature

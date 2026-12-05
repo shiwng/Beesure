@@ -26,18 +26,17 @@ import torch
 import beesure as rs
 
 K = 2
-D = 30          # input dim; ||x|| ~ 30 so logits can reach cliff-scale magnitudes
+D = 30
 STEPS = 2000
 LR = 5e-2
 WD = 1.0
 EPS = 1e-8
 LOG_EVERY = 25
 
-
 def run(native: bool, seed: int):
     torch.manual_seed(seed)
     g = torch.Generator().manual_seed(seed + 100)
-    x = (torch.randn(D, generator=g) / math.sqrt(D) * 30.0)  # ||x|| ~ 30
+    x = (torch.randn(D, generator=g) / math.sqrt(D) * 30.0)
     W = torch.nn.Parameter(torch.randn(K, D, generator=g) * 0.1)
     opt = torch.optim.AdamW([W], lr=LR, weight_decay=WD, eps=EPS)
     rows = []
@@ -59,14 +58,12 @@ def run(native: bool, seed: int):
                          "grad_t": round(float(W.grad[0].abs().max()), 12)})
     return rows
 
-
 def summarize(rows, label):
     margins = [r["margin"] for r in rows]
     losses = [r["loss"] for r in rows]
     spikes = sum(1 for a, b in zip(losses, losses[1:]) if b > a * 10 and b > 1e-6)
     print(f"{label:22s} final margin {margins[-1]:8.3f}   max margin {max(margins):8.3f}   "
           f"final loss {losses[-1]:.3e}   loss jumps(>10x): {spikes}")
-
 
 def main():
     print(f"linear model K={K} D={D}, AdamW(lr={LR}, weight_decay={WD}, eps={EPS}), "
@@ -91,7 +88,6 @@ def main():
     print("interpretation: native collapses at the cliff (loss -> 0; slingshot when weight")
     print("decay pulls the margin back); robust crosses smoothly toward m*(eps). Controlled")
     print("numerical demo - not a model-quality claim.")
-
 
 if __name__ == "__main__":
     main()

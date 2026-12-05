@@ -145,7 +145,6 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None, validate
     if do_val:
         if bool((z_t == float("-inf")).any()):
             raise ValueError("target logit is -inf: the loss is undefined for an excluded target class")
-    # Paper Eq 6 listing: target slot exact 0, overflow-safe b-shift.
     is_t = torch.zeros_like(logits, dtype=torch.bool)
     is_t.scatter_(d, t.unsqueeze(d), True)
     zero = torch.zeros((), dtype=logits.dtype, device=logits.device)
@@ -157,8 +156,7 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None, validate
         s = torch.where(is_t, zero, torch.exp(shifted - b)).sum(dim=d, keepdim=True)
         per_row_eq6 = (b + torch.log1p(s + torch.expm1(-b))).squeeze(d)
         if bool(overflow_row.any()):
-            # When z_max - z_t overflows finfo.max, -log_softmax(z)_t gives exact +inf
-            # loss and exact finite zero-sum gradients without (+inf) - (+inf) = NaN.
+            # overflow-safe where log_softmax - z_t is not
             lsm = log_softmax_core(logits, d)
             per_row_fb = -torch.take_along_dim(lsm, t.unsqueeze(d), dim=d).squeeze(d)
             per_row = torch.where(overflow_row.squeeze(d), per_row_fb, per_row_eq6)

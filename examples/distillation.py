@@ -1,4 +1,4 @@
-"""Example B — Distillation: identical teacher/student init, fixed vs standard soft-target CE.
+"""Example B, Distillation: identical teacher/student init, fixed vs standard soft-target CE.
 
 The paper's Sec. 7 scenario: a student initialized exactly with the teacher's
 weights should not move. The standard formulation's residual gradient drifts
@@ -9,7 +9,6 @@ Run: python examples/distillation.py
 import torch
 
 import beesure as rs
-
 
 def distill(student, teacher, X, steps, use_rs):
     opt = torch.optim.Adam(student.parameters(), lr=1e-3)
@@ -25,12 +24,10 @@ def distill(student, teacher, X, steps, use_rs):
         loss.backward()
         opt.step()
 
-
 def drift(teacher, student, X):
     """Max |z_S - z_T| over the dataset: exactly 0 iff the student never moved."""
     with torch.no_grad():
         return float((student(X) - teacher(X)).abs().max())
-
 
 def main():
     torch.manual_seed(0)
@@ -49,7 +46,6 @@ def main():
     print(f"  Beesure student max logit drift: {drift(teacher, student_rs, X):.3e}  (stays at the teacher)")
     print(f"  standard formulation  max logit drift: {drift(teacher, student_std, X):.3e}  (drifts away)")
     print("\nThe fixed gradient is exactly zero at identical logits; the standard one is not.")
-
 
 if __name__ == "__main__":
     main()

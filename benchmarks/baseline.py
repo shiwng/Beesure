@@ -9,7 +9,6 @@ import torch
 
 import beesure as rs
 
-
 def bench(fn, n_warm=5, n=20):
     for _ in range(n_warm):
         fn()
@@ -20,7 +19,6 @@ def bench(fn, n_warm=5, n=20):
         times.append(time.perf_counter() - t0)
     times.sort()
     return times[len(times) // 2]
-
 
 def main():
     torch.manual_seed(0)
@@ -33,7 +31,6 @@ def main():
         zS = zT + torch.randn(B, K) * 1e-3
         zS64 = zS.to(torch.float64)
 
-        # hard CE fwd+bwd
         def native_ce():
             zr = z.detach().requires_grad_(True)
             torch.nn.functional.cross_entropy(zr, t, reduction="mean").backward()
@@ -43,7 +40,6 @@ def main():
         tn, tr = bench(native_ce), bench(rs_ce)
         print(f"{f'({B},{K})':>16} {'hard CE fwd+bwd':>28} {tn*1e3:10.3f} {tr*1e3:10.3f} {tr/tn:7.2f}")
 
-        # log_softmax fwd only
         def native_ls():
             torch.nn.functional.log_softmax(z, -1)
         def rs_ls():
@@ -51,7 +47,6 @@ def main():
         tn, tr = bench(native_ls), bench(rs_ls)
         print(f"{f'({B},{K})':>16} {'log_softmax fwd':>28} {tn*1e3:10.3f} {tr*1e3:10.3f} {tr/tn:7.2f}")
 
-        # soft-target CE fwd+bwd
         def native_soft():
             zr = zS.detach().requires_grad_(True)
             loss = -(torch.softmax(zT, -1) * torch.nn.functional.log_softmax(zr, -1)).sum(-1).mean()
@@ -62,7 +57,6 @@ def main():
         tn, tr = bench(native_soft), bench(rs_soft)
         print(f"{f'({B},{K})':>16} {'soft-target CE fwd+bwd':>28} {tn*1e3:10.3f} {tr*1e3:10.3f} {tr/tn:7.2f}")
 
-        # numerical error of the soft-target gradient vs fp64 on this workload
         zr64 = zS64.clone().requires_grad_(True)
         zT64 = zT.to(torch.float64)
         g64 = torch.autograd.grad(-(torch.softmax(zT64, -1) * torch.nn.functional.log_softmax(zr64, -1)).sum(-1).mean(), zr64)[0]
@@ -70,7 +64,6 @@ def main():
         g32 = torch.autograd.grad(rs.soft_target_cross_entropy(zr32, zT, reduction="mean"), zr32)[0]
         err = float((g32.double() - g64).abs().max())
         print(f"{'':>16} {'soft-target grad |err| vs fp64':>28} {'':>10} {err:10.3e}\n")
-
 
 if __name__ == "__main__":
     main()

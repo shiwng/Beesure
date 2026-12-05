@@ -1,4 +1,4 @@
-"""Example A — Classification: train a small model with Beesure cross-entropy.
+"""Example A, Classification: train a small model with Beesure cross-entropy.
 
 Run: python examples/classification.py
 """
@@ -6,10 +6,8 @@ import torch
 
 import beesure as rs
 
-
 def main():
     torch.manual_seed(0)
-    # synthetic 2D problem: two Gaussian blobs
     n = 64
     X = torch.cat([torch.randn(n // 2, 2) + torch.tensor([2.0, 0.0]),
                    torch.randn(n // 2, 2) + torch.tensor([-2.0, 0.0])])
@@ -29,7 +27,6 @@ def main():
 
     print("\nfinal loss:", float(loss.detach()))
     print("final accuracy:", f"{float((model(X).argmax(-1) == y).float().mean()) * 100:.1f}%")
-
 
 if __name__ == "__main__":
     main()

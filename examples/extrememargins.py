@@ -1,4 +1,4 @@
-"""Example C — Extreme confidence: margins swept through the precision cliffs.
+"""Example C, Extreme confidence: margins swept through the precision cliffs.
 
 Standard cross-entropy returns loss == 0 and target-gradient == 0 past the
 precision cliff (c = p*ln2: bf16 ~5.5, fp32 ~16.6, fp64 ~36.7); Beesure
@@ -12,12 +12,10 @@ import torch
 
 import beesure as rs
 
-
 def row(margin, K=4):
     z = torch.zeros(K)
-    z[1:] = -margin - math.log(K - 1)  # margin = m exactly
+    z[1:] = -margin - math.log(K - 1)
     return z
-
 
 def main():
     torch.manual_seed(0)
@@ -35,7 +33,6 @@ def main():
             print(f"{m:8.1f} {std_loss:12.3e} {rs_loss:12.3e} {std_g:12.3e} {float(g[0]):12.3e} {float(g.sum()):12.3e}")
     print("\nStandard CE collapses to exact 0 past its cliff; Beesure tracks e^{-m}")
     print("until genuine exponent underflow, with gradients summing to zero throughout.")
-
 
 if __name__ == "__main__":
     main()

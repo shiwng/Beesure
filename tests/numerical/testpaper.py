@@ -12,21 +12,15 @@ import beesure as rs
 
 DTYPES = [torch.float64, torch.float32, torch.bfloat16]
 
-
 def _zerosum_ok(g):
-    # 8 * ulp(dtype) * max|g| per docs/testing-strategy.md §0 (ulp = finfo.eps at 1.0)
     scale = float(g.abs().max()) if g.numel() else 0.0
     bound = 8 * torch.finfo(g.dtype).eps * scale if scale > 0 else 1e-30
     return abs(float(g.sum())) <= max(bound, 1e-30)
 
-
-# ---------------------------------------------------------------- Paper Example 1
 def test_example1_softmax_collapse_fixed():
     z = torch.tensor([9.0, -9.0, -9.0])
     t = torch.tensor(0)
-    # standard implementation collapses (bug contrast, torch native):
     assert torch.nn.functional.cross_entropy(z.unsqueeze(0), t.unsqueeze(0)).item() == 0.0
-    # fixed implementation preserves loss and zero-sum gradients
     loss = rs.cross_entropy(z, t)
     assert abs(float(loss.detach()) - 3.046e-8) < 1e-10
     zr = z.clone().requires_grad_(True)
@@ -35,37 +29,30 @@ def test_example1_softmax_collapse_fixed():
     assert abs(float(g[1]) - 1.523e-8) < 1e-10 and abs(float(g[2]) - 1.523e-8) < 1e-10
     assert float(g.sum()) == 0.0
     ls = rs.log_softmax(z)
-    assert ls[0].item() == 0.0 or abs(float(ls[0]) + 3.046e-8) < 1e-9  # -3.046e-8 target log-prob
+    assert ls[0].item() == 0.0 or abs(float(ls[0]) + 3.046e-8) < 1e-9
     assert float(ls[1]) == -18.0 and float(ls[2]) == -18.0
 
-
-# ---------------------------------------------------------------- cliff sweep
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_cliff_phenomenon(dtype):
-    # margins straddling c_d: bf16 ~5.55, fp32 ~16.64, fp64 ~36.74 (p*ln2)
     cliff = {torch.bfloat16: 8 * math.log(2), torch.float32: 24 * math.log(2), torch.float64: 53 * math.log(2)}[dtype]
     for m in (cliff - 1.0, cliff + 0.5, cliff + 5.0):
         K = 4
         z = torch.zeros(K, dtype=dtype)
-        z[1:] = -m - math.log(K - 1)  # margin = m exactly: sum_{j!=t} e^{z_j} = e^{-m}
+        z[1:] = -m - math.log(K - 1)
         t = torch.tensor(0)
         zr = z.clone().requires_grad_(True)
         loss = rs.cross_entropy(zr, t)
         g = torch.autograd.grad(loss, zr)[0]
         if m > cliff:
-            # native collapse onset depends on K: the added denominator mass is
-            # (K-1)*e^{-m}; measured transitions sit slightly below c_d at K=3
-            # (fp64 36.09, fp32 15.99)
             if dtype is not torch.bfloat16 and (K - 1) * math.exp(-m) <= 0.5 * torch.finfo(dtype).eps:
                 std = torch.nn.functional.cross_entropy(z.unsqueeze(0), t.unsqueeze(0))
                 assert float(std.detach()) == 0.0, f"contrast expected std CE == 0 at m={m} {dtype}"
-            assert float(loss.detach()) > 0.0  # fixed loss preserved past the cliff
+            assert float(loss.detach()) > 0.0
         if dtype is not torch.bfloat16:
             e_m = math.exp(-m)
             if e_m > 1e-30:
-                assert abs(float(g[0])) >= 0.5 * e_m  # target gradient preserved (P6 bound)
+                assert abs(float(g[0])) >= 0.5 * e_m
             assert _zerosum_ok(g)
-
 
 def test_target_gradient_matches_closed_form_fp64():
     torch.manual_seed(0)
@@ -79,9 +66,7 @@ def test_target_gradient_matches_closed_form_fp64():
         ref[t] -= 1.0
         assert torch.allclose(g, ref, rtol=1e-12, atol=1e-15)
 
-
 def test_target_not_max_grad_correct():
-    # b > 0 path (target is NOT the argmax): hand-derived in mathematical-foundations §3
     z = torch.tensor([0.0, 3.0, 1.0], dtype=torch.float64)
     t = torch.tensor(0)
     zr = z.clone().requires_grad_(True)
@@ -89,8 +74,7 @@ def test_target_not_max_grad_correct():
     p = torch.softmax(z, -1)
     ref = p.clone(); ref[0] -= 1.0
     assert torch.allclose(g, ref, rtol=1e-12, atol=1e-15)
-    assert torch.allclose(g[1:], p[1:], rtol=1e-12, atol=1e-15)  # non-target grads == softmax (1-ulp fp order)
-
+    assert torch.allclose(g[1:], p[1:], rtol=1e-12, atol=1e-15)
 
 def test_tied_maxima_grad_matches_torch():
     for zt in ([3.0, 3.0, 1.0], [1.0, 3.0, 3.0, 3.0], [2.0, 2.0, 2.0]):
@@ -99,7 +83,6 @@ def test_tied_maxima_grad_matches_torch():
         zr = torch.tensor(zt, dtype=torch.float64, requires_grad=True)
         g_ref = torch.autograd.grad(torch.nn.functional.log_softmax(zr, -1).sum(), zr)[0]
         assert torch.allclose(g, g_ref, rtol=1e-14, atol=1e-15)
-
 
 @pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
 def test_zero_sum_all_shapes(dtype):
@@ -111,18 +94,14 @@ def test_zero_sum_all_shapes(dtype):
         rs.cross_entropy(zr, t, reduction="sum").backward()
         assert _zerosum_ok(zr.grad)
 
-
 def test_example2_cancellation_exact_reference():
     zT = torch.tensor([2.0, 1.0, 0.0])
     delta = torch.tensor([-1e-7, 1e-7, 0.0])
     zS = zT + delta
-    # fp32 storage quantizes the perturbation to ±2^-23 (binade [1,2))
     stored = (zS.to(torch.float32) - zT.to(torch.float32))
     assert torch.equal(stored, torch.tensor([-2.0**-23, 2.0**-23, 0.0], dtype=torch.float32))
-    # standard implementation is wrong (contrast)
     g_std = torch.softmax(zS.to(torch.float32), -1) - torch.softmax(zT.to(torch.float32), -1)
     assert abs(float(g_std.sum())) > 1e-9
-    # fixed implementation matches the fp64 exact gradient
     zS32 = zS.to(torch.float32).requires_grad_(True)
     zT32 = zT.to(torch.float32)
     g = torch.autograd.grad(rs.soft_target_cross_entropy(zS32, zT32, reduction="sum"), zS32)[0]
@@ -130,22 +109,18 @@ def test_example2_cancellation_exact_reference():
     assert torch.allclose(g, ref, rtol=2e-2, atol=1e-12)
     assert abs(float(g.sum())) < 1e-14
 
-
 def test_extreme_delta_row31_guarded():
-    # zero-weight teacher classes with huge positive d: guarded op must be finite + exact
     zT = torch.tensor([0.0, -0.1, -120.0, -120.0])
-    zS = torch.tensor([0.0, -0.1, -20.0, -20.0])  # q mass on the p=0 classes
+    zS = torch.tensor([0.0, -0.1, -20.0, -20.0])
     zS64, zT64 = zS.double(), zT.double()
     ref = torch.softmax(zS64, -1) - torch.softmax(zT64, -1)
     zS32 = zS.requires_grad_(True)
     g = torch.autograd.grad(rs.soft_target_cross_entropy(zS32, zT, reduction="sum"), zS32)[0]
     assert bool(torch.isfinite(g).all())
     assert torch.allclose(g, ref.to(torch.float32), rtol=1e-4, atol=1e-7)
-    # teacher side too
     zT32 = zT.requires_grad_(True)
     gT = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT32, reduction="sum"), zT32)[0]
     assert bool(torch.isfinite(gT).all())
-
 
 def test_teacher_gradient_exact_fp64():
     torch.manual_seed(2)
@@ -158,7 +133,6 @@ def test_teacher_gradient_exact_fp64():
         gt = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT2, reduction="sum"), zT2)[0]
         assert torch.allclose(gt, ref, rtol=1e-12, atol=1e-15)
 
-
 def test_temperature_exact_identity():
     torch.manual_seed(3)
     for T in (1.0, 2.0, 4.0):
@@ -168,7 +142,6 @@ def test_temperature_exact_identity():
         qT = torch.softmax(zS.detach() / T, -1)
         pT = torch.softmax(zT / T, -1)
         assert torch.allclose(g, (qT - pT) / T, rtol=1e-12, atol=1e-15)
-
 
 def test_gradcheck_soft_and_hard():
     from torch.autograd import gradcheck
@@ -181,10 +154,8 @@ def test_gradcheck_soft_and_hard():
     zh = torch.randn(5, dtype=torch.float64).requires_grad_(True)
     assert gradcheck(lambda a: rs.cross_entropy(a, torch.tensor(1)), (zh,), eps=1e-6, atol=1e-8)
 
-
 @pytest.mark.parametrize("dtype", [torch.float64, torch.float32])
 def test_erratum_finite(dtype):
-    # RISK-001: all-but-one logit -inf -> finite loss (0) and finite all-zero gradients
     z = torch.tensor([0.0, float("-inf"), float("-inf")], dtype=dtype, requires_grad=True)
     loss = rs.cross_entropy(z, torch.tensor(0))
     assert float(loss.detach()) == 0.0
@@ -193,9 +164,7 @@ def test_erratum_finite(dtype):
     ls = rs.log_softmax(z)
     assert float(ls[0].detach()) == 0.0 and bool(torch.isfinite(ls[0]))
 
-
 def test_ce_neg_inf_nontargets_ok():
-    # -inf non-target logits behave as excluded classes (causal-attention style)
     z = torch.tensor([[2.0, float("-inf"), 1.0]])
     t = torch.tensor([0])
     loss = rs.cross_entropy(z, t)
@@ -203,8 +172,7 @@ def test_ce_neg_inf_nontargets_ok():
     assert abs(float(loss.detach()) - ref) < 1e-6
     zr = z.clone().requires_grad_(True)
     g = torch.autograd.grad(rs.cross_entropy(zr, t), zr)[0]
-    assert g[0, 1].item() == 0.0  # no gradient into the -inf class
-
+    assert g[0, 1].item() == 0.0
 
 def test_k1_and_k2():
     z1 = torch.tensor([5.0], dtype=torch.float64, requires_grad=True)
@@ -215,7 +183,6 @@ def test_k1_and_k2():
     t2 = torch.tensor(0)
     ref = math.log1p(math.exp(-2.0))
     assert abs(float(rs.cross_entropy(z2, t2)) - ref) < 1e-12
-
 
 def test_batched_and_mean_reduction():
     torch.manual_seed(4)

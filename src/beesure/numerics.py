@@ -8,7 +8,6 @@ and all-(-inf) rows are rejected up front.
 import operator
 
 import torch
-import torch.nn.functional as F
 
 __all__ = []
 
@@ -151,5 +150,5 @@ def log_softmax_core(z, dim):
     s = torch.where(is_max, zero, torch.exp(shifted)).sum(dim=dim_work, keepdim=True)
     out = shifted - torch.log1p(s)
     if moved:
-        out = out.movedim(-1, dim).contiguous()  # back to the caller's layout
+        out = out.movedim(-1, dim).contiguous()
     return out

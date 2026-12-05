@@ -25,7 +25,6 @@ import beesure as rs
 WARMUP = 5
 REPS = 20
 
-
 def timed_device(fn, device):
     """Timed with proper device synchronization (MPS: torch.mps.synchronize)."""
     for _ in range(WARMUP):
@@ -43,7 +42,6 @@ def timed_device(fn, device):
     return {"median_ms": times[len(times) // 2] * 1e3,
             "p95_ms": times[int(len(times) * 0.95)] * 1e3,
             "mean_ms": statistics.fmean(times) * 1e3}
-
 
 def make_workloads(quick=False):
     """Workload matrix (mission §6). Each entry: (name, family, shape, dim, dtype, device, kind)."""
@@ -63,11 +61,10 @@ def make_workloads(quick=False):
         for dtype in dtypes:
             for device in devices:
                 if device == "mps" and dtype is torch.float64:
-                    continue  # torch limitation (documented)
+                    continue
                 wl.append({"name": f"{name}-{str(dtype).split('.')[-1]}-{device}",
                            "shape": shape, "dtype": dtype, "device": device,
                            "dim": -1, "kind": "throughput"})
-    # non-contiguous + dim=0 + rank variants (fp32 CPU/MPS only, bounded)
     for device in devices:
         wl.append({"name": f"noncontig-fp32-{device}", "shape": (128, 1000), "dtype": torch.float32,
                    "device": device, "dim": -1, "kind": "noncontig"})
@@ -76,7 +73,6 @@ def make_workloads(quick=False):
         wl.append({"name": f"masked-fp32-{device}", "shape": (128, 1000), "dtype": torch.float32,
                    "device": device, "dim": -1, "kind": "masked"})
     return wl
-
 
 def build_inputs(w, seed=0):
     g = torch.Generator().manual_seed(seed)
@@ -99,29 +95,23 @@ def build_inputs(w, seed=0):
         mask[row_shape[0] // 2:] = False
     return z, zT, t, mask
 
-
 def run_case(w):
     """Returns list of measurement rows for one workload: native vs robust, fwd and fwd+bwd."""
     z, zT, t, mask = build_inputs(w)
     device = w["device"]
     z_m, zT_m, t_m, mask_m = (a.to(device) if torch.is_tensor(a) else a for a in (z, zT, t, mask))
     rows = []
-    use_mask = w["kind"] == "masked"  # Agent F Finding 1: masked workloads must time the MASKED path
+    use_mask = w["kind"] == "masked"
 
-    # ---- log_softmax forward
     rows.append(("log_softmax-fwd",
                  timed_device(lambda: torch.nn.functional.log_softmax(z_m, dim=w["dim"]), device),
                  timed_device(lambda: rs.log_softmax(z_m, dim=w["dim"]), device)))
 
-    # ---- hard CE fwd+bwd (native torch semantics: class dim must sit at position 1
-    # for ndim >= 3; rank-2 class-last is already (N, C))
     if z_m.dim() == 2 and w["dim"] in (-1, 1):
         native_z = z_m
     else:
         native_z = z_m.movedim(w["dim"] % z_m.dim(), 1)
     if use_mask:
-        # masked path, measured on BOTH sides with equivalent semantics: per-row losses
-        # masked then averaged over valid rows (our reduce_rows definition)
         def native_ce():
             zr = native_z.detach().requires_grad_(True)
             per = torch.nn.functional.cross_entropy(zr, t_m, reduction="none")
@@ -150,7 +140,6 @@ def run_case(w):
             rs.cross_entropy(z_m, t_m, dim=w["dim"], reduction="mean")
         rows.append(("hard-CE-fwd", timed_device(native_ce_f, device), timed_device(rs_ce_f, device)))
 
-    # ---- soft-target CE fwd+bwd (native formulation = the standard composite)
     def native_soft():
         zr = z_m.detach().requires_grad_(True)
         loss = -(torch.softmax(zT_m.to(w["dtype"]), dim=w["dim"]) *
@@ -165,14 +154,12 @@ def run_case(w):
         rs.soft_target_cross_entropy(zr, zT_m.to(w["dtype"]), dim=w["dim"], reduction="mean", mask=mask_m if use_mask else None).backward()
     rows.append(("soft-CE-fwdbwd" + ("-masked" if use_mask else ""), timed_device(native_soft, device), timed_device(rs_soft, device)))
 
-    # ---- softmax fwd
     def native_sm():
         torch.nn.functional.softmax(z_m, dim=w["dim"])
     def rs_sm():
         rs.softmax(z_m, dim=w["dim"])
     rows.append(("softmax-fwd", timed_device(native_sm, device), timed_device(rs_sm, device)))
     return rows
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -223,7 +210,6 @@ def main():
         json.dump({"env": env, "results": out_rows}, f, indent=1)
     print(f"\n{len(out_rows)} measurements -> benchmarks/results/p4_bench.csv,.json")
     print(f"env: {env}")
-
 
 if __name__ == "__main__":
     main()

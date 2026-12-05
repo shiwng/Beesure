@@ -1,6 +1,6 @@
 """Deterministic property/generation suite.
 
-Design (mission §7): no Hypothesis — a seeded, fully deterministic case matrix
+Design (mission §7): no Hypothesis, a seeded, fully deterministic case matrix
 covers the bounded generation space without a new dependency. Every case has a
 stable identifier (case index) and is individually reproducible.
 
@@ -30,7 +30,6 @@ ATOL = {torch.float64: 1e-15, torch.float32: 1e-7, torch.bfloat16: 5e-3}
 KINDS = ("normal", "large-offset", "large-spread", "near-tie",
          "dominant-target", "dominant-nontarget")
 
-
 def make_spec_logits(kind, K, seed_offset):
     """Deterministic 1-D class-axis logits for one spec kind (fp64)."""
     g = torch.Generator().manual_seed(SEED + seed_offset)
@@ -47,7 +46,6 @@ def make_spec_logits(kind, K, seed_offset):
         z = torch.cat([z[:1], z[1:2] + 20.0, z[2:]])
     return z
 
-
 def build_cases():
     """Case matrix: rank x K x kind x dtype x dim_pos. One-finite is excluded here
     (dedicated erratum tests own the -inf semantics); -inf injection into generated
@@ -63,18 +61,14 @@ def build_cases():
                     for dim_pos in dims:
                         kid += 1
                         dp = dim_pos if dim_pos >= 0 else rank + dim_pos
-                        other = [2] * (rank - 1)   # non-class leading dims
+                        other = [2] * (rank - 1)
                         shape = [K if i == dp else other.pop(0) for i in range(rank)]
                         z = (torch.randn(*shape, generator=rng) * 2.0).to(dtype)
                         spec = make_spec_logits(kind, K, kid).reshape(
                             [-1 if i == dp else 1 for i in range(rank)]
                         )
-                        z = z + spec.to(dtype) * 3.0  # spec dominates the random jitter
+                        z = z + spec.to(dtype) * 3.0
                         if kind == "near-tie":
-                            # the +-1e-6 tie pattern must be applied AFTER
-                            # scaling/jitter, or jitter (sd 2.8) swamps it. Force classes
-                            # 0 and 1 into a true near-tie (1 dtype-ulp apart at class 0's
-                            # magnitude; collapses to equal in bf16 where the ulp rounds).
                             z0 = z.select(dp, 0).double().clone()
                             step = torch.where(z0 > 0, torch.full_like(z0, math.inf), torch.full_like(z0, -math.inf))
                             z1 = torch.nextafter(z0, step).to(dtype)
@@ -86,17 +80,14 @@ def build_cases():
                         })
     return cases
 
-
 CASES = build_cases()
 CASE_IDS = [c["id"] for c in CASES]
 BY_ID = {c["id"]: c for c in CASES}
-
 
 def oracle_log_softmax(z64, dim):
     """INDEPENDENT fp64 oracle: naive shift + log-sum-exp, plain torch ops."""
     mx = z64.max(dim=dim, keepdim=True).values
     return z64 - mx - torch.log(torch.exp(z64 - mx).sum(dim=dim, keepdim=True))
-
 
 def oracle_hard_ce_grad(z64, t, dim):
     """INDEPENDENT fp64 oracle: closed-form hard-CE gradient q − p, −1 placed at the class dim."""
@@ -108,17 +99,14 @@ def oracle_hard_ce_grad(z64, t, dim):
     mg = torch.meshgrid(*[torch.arange(s) for s in t.shape], indexing="ij")
     for pos in zip(*[m.reshape(-1).tolist() for m in mg]):
         idx = list(pos)
-        idx.insert(dim, int(t[pos]))          # target index belongs at the CLASS dim
+        idx.insert(dim, int(t[pos]))
         q[tuple(idx)] -= 1.0
     return q
-
 
 def zerosum_ok(g):
     scale = float(g.abs().max())
     return abs(float(g.sum())) <= max(8 * torch.finfo(g.dtype).eps * scale, 1e-30)
 
-
-# ---------------------------------------------------------------- properties
 @pytest.mark.parametrize("case_id", CASE_IDS)
 def test_softmax_matches_fp64_oracle_and_normalizes(case_id):
     c = BY_ID[case_id]
@@ -129,12 +117,9 @@ def test_softmax_matches_fp64_oracle_and_normalizes(case_id):
     assert torch.allclose(p.double(), ref, rtol=RTOL[dtype], atol=ATOL[dtype]), case_id
     assert bool((p >= 0).all()), case_id
     row_sum = p.sum(dim=dim)
-    # Agent 9 Finding 4: the bound must be value-scaled; 8*eps*K is vacuous for bf16
-    # at K=64 (bound 4.0). Use the max probability magnitude as the scale.
     scale = float(p.abs().max()) + 1e-30
     bound = (8 * torch.finfo(dtype).eps * max(scale, 1e-30) + 1e-6) if dtype is not torch.bfloat16 else 5e-2
     assert bool(((row_sum - 1).abs() <= bound).all()), f"{case_id} row_sum {row_sum.tolist()}"
-
 
 @pytest.mark.parametrize("case_id", CASE_IDS)
 def test_log_softmax_matches_fp64_oracle(case_id):
@@ -145,7 +130,6 @@ def test_log_softmax_matches_fp64_oracle(case_id):
     ref = oracle_log_softmax(z.double(), dim % z.dim())
     assert torch.allclose(out.double(), ref, rtol=RTOL[dtype], atol=ATOL[dtype]), case_id
 
-
 @pytest.mark.parametrize("case_id", CASE_IDS)
 def test_log_softmax_translation_invariance(case_id):
     c = BY_ID[case_id]
@@ -153,7 +137,6 @@ def test_log_softmax_translation_invariance(case_id):
     a = rs.log_softmax(z, dim=dim)
     b = rs.log_softmax((z.double() + 37.0).to(dtype), dim=dim)
     assert torch.allclose(a.double(), b.double(), rtol=RTOL[dtype] * 10, atol=ATOL[dtype] * 10), case_id
-
 
 @pytest.mark.parametrize("case_id", CASE_IDS)
 def test_hard_ce_grad_matches_closed_form_and_zero_sum(case_id):
@@ -166,9 +149,6 @@ def test_hard_ce_grad_matches_closed_form_and_zero_sum(case_id):
     loss = rs.cross_entropy(zr, t, dim=dim, reduction="sum")
     g = torch.autograd.grad(loss, zr)[0]
     ref = oracle_hard_ce_grad(z.double(), t, dim % z.dim())
-    # bf16 tolerances are MEASURED envelopes, not assumptions (docs/p3-mathematical-properties.md):
-    # moderate spreads accumulate ~3e-2 absolute multi-op rounding at scale 1; extreme spreads
-    # (|z| ~ 80) accumulate up to ~3e-1 relative on small entries. Both are dtype limits.
     if dtype is torch.bfloat16:
         rtol, atol = (3e-1, 3e-2) if c["kind"] == "large-spread" else (RTOL[dtype], 3e-2)
     else:
@@ -176,11 +156,8 @@ def test_hard_ce_grad_matches_closed_form_and_zero_sum(case_id):
     assert torch.allclose(g.double(), ref, rtol=rtol, atol=atol), case_id
     assert zerosum_ok(g), f"zero-sum violated: {case_id} sum={float(g.sum()):.3e}"
 
-
 @pytest.mark.parametrize("case_id", [c["id"] for c in CASES if c["rank"] == 2])
 def test_soft_target_student_and_teacher_grads(case_id):
-    # Agent 9 Finding 5: student AND teacher gradients + zero-sum correction coverage
-    # (MUT-D 'g = u' previously escaped the whole generated suite).
     c = BY_ID[case_id]
     if c["kind"] in ("dominant-target",) and c["dtype"] is torch.bfloat16:
         pytest.skip("bf16 quantization of large margins: covered by dedicated bf16 tests")
@@ -197,20 +174,16 @@ def test_soft_target_student_and_teacher_grads(case_id):
     else:
         rtol, atol = RTOL[dtype], ATOL[dtype]
     assert torch.allclose(g.double(), ref, rtol=rtol, atol=atol), case_id
-    # teacher gradient: exact derivative of the forward loss (independent fp64 autodiff)
     zS64 = zS.double().requires_grad_(True)
     zT64 = zT.double().requires_grad_(True)
     l64 = -(torch.softmax(zT64, dim=dim) * torch.log_softmax(zS64, dim=dim)).sum(dim=dim)
     gT_ref = torch.autograd.grad(l64.sum(), (zS64, zT64))[1]
     assert torch.allclose(gT.double(), gT_ref, rtol=RTOL[dtype], atol=ATOL[dtype]), f"{case_id} teacher"
-    # zero-sum correction coverage (MUT-D: g = u would keep near-zero-sum here only
-    # coincidentally for fp64; the assert pins the structural property per dtype)
     assert zerosum_ok(g), f"zero-sum violated: {case_id} sum={float(g.sum()):.3e}"
-
 
 def test_generated_case_count_recorded():
     """Honest accounting of the generated matrix (mission §7: record actual counts)."""
     n = len(CASES)
     print(f"\ngenerated matrix: {n} cases x 3 softmax properties + {n} hard-CE grad checks + "
           f"{sum(1 for c in CASES if c['rank'] == 2)} soft-target checks")
-    assert 300 <= n <= 500  # bounded per mission §7
+    assert 300 <= n <= 500
