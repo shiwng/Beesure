@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "besure"
+name = "beesure"
 version = "0.1.0"
 description = "Numerically robust softmax, log-softmax, and cross-entropy for PyTorch (fixes Softmax Collapse and Softmax Cancellation; arXiv:2610.31642)"
 readme = "README.md"

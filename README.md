@@ -1,4 +1,4 @@
-# BeSure
+# Beesure
 
 Numerically robust `softmax`, `log_softmax`, and cross-entropy for PyTorch — implementing the fixes from Google DeepMind's paper **"A Fix for Softmax and Cross-Entropy"** (Barron, Gnanapragasam, Tschannen; arXiv:2610.31642v3).
 
@@ -9,7 +9,7 @@ All four operations are implemented, tested (warnings-as-errors, `gradcheck`-ver
 ## Installation
 
 ```bash
-python -m pip install besure   # once published to PyPI
+python -m pip install beesure   # once published to PyPI
 # or from a local checkout:
 python -m pip install .
 ```
@@ -19,7 +19,7 @@ Requires Python ≥ 3.10 and PyTorch ≥ 2.0. Runtime dependency: `torch` only.
 ## Quickstart
 
 ```python
-import torch, besure as rs
+import torch, beesure as rs
 
 z = torch.tensor([9.0, -9.0, -9.0])            # target class dominates by ~17 nats
 
@@ -37,7 +37,7 @@ assert (g == 0).all()                           # native: non-zero noise
 ## Public API (v0.1.0)
 
 ```python
-import besure as rs
+import beesure as rs
 
 p  = rs.softmax(z, dim=-1, mask=None, validate=True)               # -inf entries act as excluded classes
 lp = rs.log_softmax(z, dim=-1, mask=None, validate=True)
@@ -59,7 +59,7 @@ Pass `validate=False` (or run under `torch.compile`) to skip eager host-device v
 
 Windows/Linux: pure-Python over torch ops; CI validates across Python 3.10–3.13 (see `.github/workflows/ci.yml`).
 
-Verified behavior (see `docs/numerical-behavior.md`): zero-sum hard-target gradients (exactly `0.0` at m≈29 fp32 where the native formulation sums to `e^{-m}`); target gradients preserved past the fp32 precision cliff (native returns `0.0`); **exactly-zero student gradient at identical student/teacher logits** (native drifts: `1.9e-3` logit drift over 50 Adam steps in `examples/distillation.py` vs `0.000e+00` for BeSure); no NaN gradients for −inf-masked inputs (the paper's erratum case); fp64/fp32/bf16 supported, fp16 explicitly rejected; no hidden dtype promotion.
+Verified behavior (see `docs/numerical-behavior.md`): zero-sum hard-target gradients (exactly `0.0` at m≈29 fp32 where the native formulation sums to `e^{-m}`); target gradients preserved past the fp32 precision cliff (native returns `0.0`); **exactly-zero student gradient at identical student/teacher logits** (native drifts: `1.9e-3` logit drift over 50 Adam steps in `examples/distillation.py` vs `0.000e+00` for Beesure); no NaN gradients for −inf-masked inputs (the paper's erratum case); fp64/fp32/bf16 supported, fp16 explicitly rejected; no hidden dtype promotion.
 
 Known limitations are disclosed in `docs/known-limitations.md` (e.g. pure-Python ops are 2.9–7.9× native on measured CPU workloads; double-backward is unsupported for `soft_target_cross_entropy`).
 
@@ -90,6 +90,6 @@ Design guarantees (enforced by tests): zero-sum hard-target gradients; exact-zer
 
 ## Attribution & honesty
 
-BeSure implements the numerical fixes introduced by Barron, Gnanapragasam & Tschannen (arXiv:2610.31642), building on Prieto et al.'s (ICLR 2025) identification of softmax collapse and on the numerical-analysis lineage of accurate log-sum-exp computation (Blanchard, Higham & Higham 2021, doi:10.1093/imanum/draa038). **We make no claim of algorithmic novelty**: the exclude-max, `log1p` normalizer appears in that 2021 work and in a concurrent follow-up (Maaz, arXiv:2610.36427), and our soft-target path follows Barron et al.'s cancellation-free gradient. **This is not the first implementation**: a draft PyTorch-core PR (pytorch/pytorch#202049, hard-target only), `softmax1p` (collapse-only), `barron-softmax-fix` (both bugs, prototype), and Maaz's `softmax-fix` (both bugs, torch+JAX) already exist, and Liger-Kernel PR #1555 is open. BeSure's contribution is *engineering completeness*: one maintained PyTorch package fixing **both** failure modes across the standard entry points, with a binding 31-case numerical contract, masking semantics with defined degenerate-row behavior (explicit errors, never silent NaN), property/adversarial test suites, per-backend measured cliffs, and torch.compile parity verification — see `docs/implementation-research.md` §8 for the full comparison.
+Beesure implements the numerical fixes introduced by Barron, Gnanapragasam & Tschannen (arXiv:2610.31642), building on Prieto et al.'s (ICLR 2025) identification of softmax collapse and on the numerical-analysis lineage of accurate log-sum-exp computation (Blanchard, Higham & Higham 2021, doi:10.1093/imanum/draa038). **We make no claim of algorithmic novelty**: the exclude-max, `log1p` normalizer appears in that 2021 work and in a concurrent follow-up (Maaz, arXiv:2610.36427), and our soft-target path follows Barron et al.'s cancellation-free gradient. **This is not the first implementation**: a draft PyTorch-core PR (pytorch/pytorch#202049, hard-target only), `softmax1p` (collapse-only), `barron-softmax-fix` (both bugs, prototype), and Maaz's `softmax-fix` (both bugs, torch+JAX) already exist, and Liger-Kernel PR #1555 is open. Beesure's contribution is *engineering completeness*: one maintained PyTorch package fixing **both** failure modes across the standard entry points, with a binding 31-case numerical contract, masking semantics with defined degenerate-row behavior (explicit errors, never silent NaN), property/adversarial test suites, per-backend measured cliffs, and torch.compile parity verification — see `docs/implementation-research.md` §8 for the full comparison.
 
 Paper: [arXiv:2610.31642](https://arxiv.org/abs/2610.31642) (<https://arxiv.org/abs/2610.31642>).

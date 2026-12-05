@@ -47,7 +47,7 @@ def log_softmax(z, dim=-1, mask=None, validate=True):
         TypeError: non-floating input, non-integer dim, or non-boolean mask.
 
     Example:
-        >>> import torch, besure as rs
+        >>> import torch, beesure as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0])          # margin 17.3 > fp32 cliff
         >>> rs.log_softmax(z)                            # doctest: +ELLIPSIS
         tensor([-3.04...e-08, -1.8...e+01, -1.8...e+01])
@@ -76,7 +76,7 @@ def softmax(z, dim=-1, mask=None, validate=True):
     non-negative and sum to 1 over valid positions (within fp tolerance).
 
     Example:
-        >>> import torch, besure as rs
+        >>> import torch, beesure as rs
         >>> rs.softmax(torch.tensor([9.0, -9.0, -9.0]))  # doctest: +ELLIPSIS
         tensor([1.0..., 1.52...e-08, 1.52...e-08])
     """
@@ -117,7 +117,7 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None, validate
         NotImplementedError / TypeError: unsupported dtypes or non-integer dim.
 
     Example:
-        >>> import torch, besure as rs
+        >>> import torch, beesure as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0]); t = torch.tensor(0)
         >>> rs.cross_entropy(z, t)                       # doctest: +ELLIPSIS
         tensor(3.04...e-08)

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to BeSure. This project started as a verified implementation of the numerical fixes in Barron, Gnanapragasam & Tschannen, *A Fix for Softmax and Cross-Entropy* (arXiv:2610.31642v3); it is not the first implementation of those fixes — see the README attribution section.
+All notable changes to Beesure. This project started as a verified implementation of the numerical fixes in Barron, Gnanapragasam & Tschannen, *A Fix for Softmax and Cross-Entropy* (arXiv:2610.31642v3); it is not the first implementation of those fixes — see the README attribution section.
 
 ## [0.1.0] — 2026-11-11 (initial release)
 
@@ -18,7 +18,7 @@ All notable changes to BeSure. This project started as a verified implementation
 - Layout-aware core, ctx probability save, and a scalar LSE gate: worst-case soft-target overhead vs native reduced from 34.8× to 7.8× (rank-3 dim=0); 4.12× self-speedup on that workload; ~1.5× broadly on soft-target CE. torch.compile investigated and documented (works, exact parity, slower at measured shapes — not a default path). No custom kernels (no supported route on Apple Silicon).
 
 ### Known limitations
-- BeSure is slower than native PyTorch (2.9–7.9× on measured CPU workloads) — the price of the numerical guarantees; no universal speedup is claimed.
+- Beesure is slower than native PyTorch (2.9–7.9× on measured CPU workloads) — the price of the numerical guarantees; no universal speedup is claimed.
 - fp16 rejected by policy; double-backward unsupported; bf16 near-equality gradient envelope ≈1.7e-2 relative (measured); teacher-underflow rows use a fallback gradient with sub-ULP cancellation limits; MPS fp64 unsupported by torch; Windows/Linux/CUDA not hand-validated (CI matrix runs on ubuntu/macos/windows × Python 3.10–3.13).
 
 ### Security & Robustness Hardening

@@ -1,7 +1,7 @@
 """Example C — Extreme confidence: margins swept through the precision cliffs.
 
 Standard cross-entropy returns loss == 0 and target-gradient == 0 past the
-precision cliff (c = p*ln2: bf16 ~5.5, fp32 ~16.6, fp64 ~36.7); BeSure
+precision cliff (c = p*ln2: bf16 ~5.5, fp32 ~16.6, fp64 ~36.7); Beesure
 preserves both down to exponent underflow, with zero-sum gradients throughout.
 
 Run: python examples/extreme_margins.py
@@ -10,7 +10,7 @@ import math
 
 import torch
 
-import besure as rs
+import beesure as rs
 
 
 def row(margin, K=4):
@@ -33,7 +33,7 @@ def main():
             zr = z.clone().requires_grad_(True)
             g = torch.autograd.grad(rs.cross_entropy(zr, t), zr)[0]
             print(f"{m:8.1f} {std_loss:12.3e} {rs_loss:12.3e} {std_g:12.3e} {float(g[0]):12.3e} {float(g.sum()):12.3e}")
-    print("\nStandard CE collapses to exact 0 past its cliff; BeSure tracks e^{-m}")
+    print("\nStandard CE collapses to exact 0 past its cliff; Beesure tracks e^{-m}")
     print("until genuine exponent underflow, with gradients summing to zero throughout.")
 
 

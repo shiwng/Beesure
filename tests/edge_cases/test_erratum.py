@@ -4,7 +4,7 @@ import math
 import pytest
 import torch
 
-import besure as rs
+import beesure as rs
 
 
 def test_erratum_one_valid_rest_neg_inf():

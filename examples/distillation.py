@@ -2,13 +2,13 @@
 
 The paper's Sec. 7 scenario: a student initialized exactly with the teacher's
 weights should not move. The standard formulation's residual gradient drifts
-the student away; BeSure's Eq 9 gradient is exactly zero at equality.
+the student away; Beesure's Eq 9 gradient is exactly zero at equality.
 
 Run: python examples/distillation.py
 """
 import torch
 
-import besure as rs
+import beesure as rs
 
 
 def distill(student, teacher, X, steps, use_rs):
@@ -46,7 +46,7 @@ def main():
     distill(student_rs, teacher, X, steps=50, use_rs=True)
     distill(student_std, teacher, X, steps=50, use_rs=False)
     print(f"after 50 Adam steps (lr=1e-3):")
-    print(f"  BeSure student max logit drift: {drift(teacher, student_rs, X):.3e}  (stays at the teacher)")
+    print(f"  Beesure student max logit drift: {drift(teacher, student_rs, X):.3e}  (stays at the teacher)")
     print(f"  standard formulation  max logit drift: {drift(teacher, student_std, X):.3e}  (drifts away)")
     print("\nThe fixed gradient is exactly zero at identical logits; the standard one is not.")
 

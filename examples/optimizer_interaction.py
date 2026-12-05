@@ -23,7 +23,7 @@ import math
 
 import torch
 
-import besure as rs
+import beesure as rs
 
 K = 2
 D = 30          # input dim; ||x|| ~ 30 so logits can reach cliff-scale magnitudes

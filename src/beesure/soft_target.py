@@ -157,7 +157,7 @@ def soft_target_cross_entropy(
         NotImplementedError / TypeError: unsupported dtypes or non-integer dim.
 
     Example:
-        >>> import torch, besure as rs
+        >>> import torch, beesure as rs
         >>> zT = torch.tensor([2.0, 1.0, 0.0])
         >>> zS = zT.clone().requires_grad_(True)
         >>> g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), zS)[0]

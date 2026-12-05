@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import torch
 
-import besure as rs
+import beesure as rs
 
 DTYPES = [torch.float64, torch.float32, torch.bfloat16]
 IDEALIZED_CLIFF = {torch.bfloat16: 8 * math.log(2), torch.float32: 24 * math.log(2), torch.float64: 53 * math.log(2)}
@@ -26,7 +26,7 @@ def margin_row(m, K=3):
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_cliff_transition_measured_cpu(dtype):
     """Find the smallest margin where NATIVE CE first returns exactly 0.0 (fp32/fp64)
-    or the fixed-form discontinuity appears; assert BeSure stays nonzero past it."""
+    or the fixed-form discontinuity appears; assert Beesure stays nonzero past it."""
     lo, hi, step = IDEALIZED_CLIFF[dtype] - 6.0, IDEALIZED_CLIFF[dtype] + 8.0, 0.05
     t = torch.tensor(0)
     transition = None
@@ -37,7 +37,7 @@ def test_cliff_transition_measured_cpu(dtype):
         if std == 0.0 and transition is None:
             transition = round(m, 2)
         m += step
-    # BeSure: nonzero wherever e^{-m} is representable in the dtype
+    # Beesure: nonzero wherever e^{-m} is representable in the dtype
     for m in (transition + 0.5 if transition else hi, IDEALIZED_CLIFF[dtype] + 5.0):
         z = margin_row(min(m, 90.0)).to(dtype)
         loss = rs.cross_entropy(z, t)

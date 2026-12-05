@@ -1,4 +1,4 @@
-"""Minimal P2 performance baseline: BeSure vs native PyTorch (CPU, fp32).
+"""Minimal P2 performance baseline: Beesure vs native PyTorch (CPU, fp32).
 
 Honest numbers only - extensive profiling/optimization is P4 scope.
 Run: python benchmarks/baseline.py
@@ -7,7 +7,7 @@ import time
 
 import torch
 
-import besure as rs
+import beesure as rs
 
 
 def bench(fn, n_warm=5, n=20):

@@ -2,7 +2,7 @@
 
 Methodology (mission §5): warm-up then median + P95 over repeated runs; MPS
 regions synchronized; raw results in CSV + JSON; environment recorded; native
-PyTorch vs BeSure under IDENTICAL eager semantics (no compile mixing).
+PyTorch vs Beesure under IDENTICAL eager semantics (no compile mixing).
 Seeded deterministic inputs. Workload matrix per mission §6: shapes (small/
 medium/large K), batch sizes, contiguous/non-contiguous, dim=-1 and dim=0,
 rank 1-3, masks, hard/soft targets, fp32/fp64/bf16, CPU and MPS separately.
@@ -20,7 +20,7 @@ import time
 
 import torch
 
-import besure as rs
+import beesure as rs
 
 WARMUP = 5
 REPS = 20

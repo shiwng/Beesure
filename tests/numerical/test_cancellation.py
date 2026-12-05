@@ -4,7 +4,7 @@ import math
 import pytest
 import torch
 
-import besure as rs
+import beesure as rs
 
 DTYPES = [torch.float64, torch.float32, torch.bfloat16]
 

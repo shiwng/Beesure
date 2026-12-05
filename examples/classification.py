@@ -1,10 +1,10 @@
-"""Example A — Classification: train a small model with BeSure cross-entropy.
+"""Example A — Classification: train a small model with Beesure cross-entropy.
 
 Run: python examples/classification.py
 """
 import torch
 
-import besure as rs
+import beesure as rs
 
 
 def main():

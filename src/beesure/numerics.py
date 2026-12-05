@@ -1,4 +1,4 @@
-"""Shared numerical primitives and validation for BeSure.
+"""Shared numerical primitives and validation for Beesure.
 
 The stability rules follow the paper's erratum (arXiv:2610.31642v3, p.9):
 log1p(s), never softplus(log s) or log(1+s); the argmax/target slot is an
