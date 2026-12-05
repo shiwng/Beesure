@@ -2,7 +2,7 @@
 
 **Paper:** Jonathan T. Barron, Dan Gnanapragasam, Michael Tschannen (Google DeepMind),
 *A Fix for Softmax and Cross-Entropy*, arXiv:2610.31642v3 [cs.LG], 29 October 2026.
-**Local copy:** `papers/arXiv-2610.31642v3.pdf` (v3 watermark verified on page 1).
+**Local copy:** <https://arxiv.org/abs/2610.31642> (v3 watermark verified on page 1).
 **Status:** RESEARCH INPUT — read and analyzed; this document is the section-by-section comprehension record required by the P1 mandate.
 
 ## Reading record (honest accounting)

@@ -1,6 +1,6 @@
 # API Contract — RobustSoftmax v0.1.0 (FROZEN for P2)
 
-Ratified from P1 (`docs/architecture.md`, `docs/edge-case-matrix.md`, `docs/p2-handoff.md` P2-start decisions). This document is the binding behavior spec; the implementation and tests must match it exactly.
+Ratified from P1 (`docs/architecture.md`, `docs/edge-case-matrix.md`, `docs/archive/p2-handoff.md` P2-start decisions). This document is the binding behavior spec; the implementation and tests must match it exactly.
 
 ## Public API
 
