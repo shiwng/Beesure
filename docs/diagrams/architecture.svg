@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1040 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="beesure-architecture-title beesure-architecture-desc" id="architecture-root">
-        <title id="beesure-architecture-title">BeeSure architecture</title>
+        <title id="beesure-architecture-title">Beesure architecture</title>
         <desc id="beesure-architecture-desc">Your logits pass through shared validation in numerics.py, then into hardtarget.py or softtarget.py, and out as a loss whose gradients sum to zero by construction.</desc>
         <defs>
       <style>#architecture-root { --color-paper:   #000000;

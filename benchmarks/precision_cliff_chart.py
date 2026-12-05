@@ -2,7 +2,7 @@
 
 Run: python benchmarks/precision_cliff_chart.py
 The chart plots cross-entropy loss against target margin. Native PyTorch
-returns exactly 0.0 past the fp32 precision cliff. BeeSure tracks the loss
+returns exactly 0.0 past the fp32 precision cliff. Beesure tracks the loss
 down to exponent underflow.
 """
 
@@ -69,8 +69,8 @@ def main():
     native_path = path(native, floor=True)
     sure_path = path(sure)
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="cliff-title cliff-desc">
-  <title id="cliff-title">Native cross-entropy returns 0.0 past the precision cliff, BeeSure does not</title>
-  <desc id="cliff-desc">Line chart of cross-entropy loss against target margin in fp32. The native PyTorch line falls to exactly zero at a margin near 17. The BeeSure line keeps descending as the true loss does.</desc>
+  <title id="cliff-title">Native cross-entropy returns 0.0 past the precision cliff, Beesure does not</title>
+  <desc id="cliff-desc">Line chart of cross-entropy loss against target margin in fp32. The native PyTorch line falls to exactly zero at a margin near 17. The Beesure line keeps descending as the true loss does.</desc>
   <rect width="{W}" height="{H}" fill="#000000"/>
   <text x="{X0}" y="36" font-family="Georgia, serif" font-size="24" fill="#f5f5f5">Loss as the target margin grows (fp32)</text>
   {''.join(grid)}
@@ -80,7 +80,7 @@ def main():
   <circle cx="{x_of(16):.1f}" cy="{Y1}" r="5" fill="#bfc0c0"/>
   {ticks}
   <text x="{(X0 + X1) // 2}" y="{Y1 + 52}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#f5f5f5">target margin (nats)</text>
-  <text x="{X1 - 8}" y="{Y1 - 120}" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" fill="#3cb54a">BeeSure</text>
+  <text x="{X1 - 8}" y="{Y1 - 120}" text-anchor="end" font-family="ui-monospace, monospace" font-size="13" fill="#3cb54a">Beesure</text>
   <text x="{x_of(16) + 14:.1f}" y="{Y1 - 22}" font-family="ui-monospace, monospace" font-size="13" fill="#bfc0c0">native: exactly 0.0 past the cliff</text>
 </svg>
 """
