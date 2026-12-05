@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="Beesure logo" width="720">
+  <img src="assets/logo.png" alt="Beesure logo" width="720">
 </p>
 
 <p align="center">
-  <strong>Be more sure of what you give.</strong>
+  <strong>Make your AI sure of what to do, and what not to do.</strong>
 </p>
 
 <p align="center">
