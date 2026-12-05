@@ -5,12 +5,16 @@ SAME input with justified tolerances (fp32 1e-5 rel; bf16 2e-2 rel). fp64 on MPS
 is UNSUPPORTED by torch itself (documented, not a library defect). No silent
 device or dtype conversion happens anywhere; device propagation is asserted.
 """
+import warnings
+
 import pytest
 import torch
 
 import beesure as rs
 
-MPS = torch.backends.mps.is_available()
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", message="Skipping device .* does not support Metal.*")
+    MPS = torch.backends.mps.is_available()
 REASON = "MPS not available on this machine"
 TOL = {torch.float32: (1e-5, 1e-6), torch.bfloat16: (2e-2, 1e-3)}
 
