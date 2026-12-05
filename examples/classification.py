@@ -1,10 +1,10 @@
-"""Example A — Classification: train a small model with RobustSoftmax cross-entropy.
+"""Example A — Classification: train a small model with BeSure cross-entropy.
 
 Run: python examples/classification.py
 """
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 
 def main():

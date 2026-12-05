@@ -21,7 +21,7 @@ import math
 import pytest
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 SEED = 20261111
 DTYPES = [torch.float64, torch.float32, torch.bfloat16]

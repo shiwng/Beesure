@@ -1,25 +1,25 @@
-# RobustSoftmax
+# BeSure
 
 Numerically robust `softmax`, `log_softmax`, and cross-entropy for PyTorch — implementing the fixes from Google DeepMind's paper **"A Fix for Softmax and Cross-Entropy"** (Barron, Gnanapragasam, Tschannen; arXiv:2610.31642v3).
 
-## Status: v0.1.0 release candidate (P5)
+## Status: v0.1.0 (tested & security-audited)
 
-All four operations are implemented, tested (**1,974 tests + 4 doctests** green with warnings-as-errors, `gradcheck`-verified, MPS matrix), and installable:
+All four operations are implemented, tested (warnings-as-errors, `gradcheck`-verified, MPS matrix, security-audited), and installable:
 
 ## Installation
 
 ```bash
-python -m pip install robustsoftmax   # from PyPI once published (not yet — P5 prepares, owner publishes)
+python -m pip install besure   # once published to PyPI
 # or from a local checkout:
 python -m pip install .
 ```
 
-Requires Python ≥ 3.10 and PyTorch ≥ 2.0. Runtime dependency: torch only.
+Requires Python ≥ 3.10 and PyTorch ≥ 2.0. Runtime dependency: `torch` only.
 
-## Quickstart (executed from an installed wheel)
+## Quickstart
 
 ```python
-import torch, robustsoftmax as rs
+import torch, besure as rs
 
 z = torch.tensor([9.0, -9.0, -9.0])            # target class dominates by ~17 nats
 
@@ -34,6 +34,21 @@ g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), z
 assert (g == 0).all()                           # native: non-zero noise
 ```
 
+## Public API (v0.1.0)
+
+```python
+import besure as rs
+
+p  = rs.softmax(z, dim=-1, mask=None, validate=True)               # -inf entries act as excluded classes
+lp = rs.log_softmax(z, dim=-1, mask=None, validate=True)
+loss = rs.cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None, validate=True)
+loss = rs.soft_target_cross_entropy(
+    student_logits, teacher_logits, dim=-1, reduction="mean", temperature=1.0, mask=None, validate=True
+)
+```
+
+Pass `validate=False` (or run under `torch.compile`) to skip eager host-device validation syncs in GPU hot paths.
+
 ## Support matrix (details: docs/p5-compatibility.md)
 
 | | CPU | MPS (Apple Silicon) | CUDA |
@@ -42,21 +57,11 @@ assert (g == 0).all()                           # native: non-zero noise
 | fp32 / bf16 | ✅ tested | ✅ tested | ⚠️ not tested |
 | fp16 | ❌ rejected by policy | ❌ | ❌ |
 
-Windows/Linux: pure-Python over torch ops; CI validates (see `.github/workflows/ci.yml`); not yet hand-validated.
+Windows/Linux: pure-Python over torch ops; CI validates across Python 3.10–3.13 (see `.github/workflows/ci.yml`).
 
-```python
-import torch, robustsoftmax as rs
+Verified behavior (see `docs/numerical-behavior.md`): zero-sum hard-target gradients (exactly `0.0` at m≈29 fp32 where the native formulation sums to `e^{-m}`); target gradients preserved past the fp32 precision cliff (native returns `0.0`); **exactly-zero student gradient at identical student/teacher logits** (native drifts: `1.9e-3` logit drift over 50 Adam steps in `examples/distillation.py` vs `0.000e+00` for BeSure); no NaN gradients for −inf-masked inputs (the paper's erratum case); fp64/fp32/bf16 supported, fp16 explicitly rejected; no hidden dtype promotion.
 
-p  = rs.softmax(z, dim=-1, mask=None)               # -inf entries act as excluded classes
-lp = rs.log_softmax(z, dim=-1, mask=None)
-loss = rs.cross_entropy(logits, targets, reduction="mean")              # integer targets
-loss = rs.soft_target_cross_entropy(student_logits, teacher_logits,     # teacher LOGITS
-                                    temperature=1.0, reduction="mean")
-```
-
-Verified behavior (all measured, see `docs/numerical-behavior.md`): zero-sum hard-target gradients (exactly 0.0 at m≈29 fp32 where the native formulation sums to e^{-m}); target gradients preserved past the fp32 precision cliff (native returns exactly 0.0); **exactly-zero student gradient at identical student/teacher logits** (native drifts: 1.9e-3 logit drift over 50 Adam steps in `examples/distillation.py` vs 0.000e+00 for RobustSoftmax); no NaN gradients for −inf-masked inputs (the paper's erratum case); fp64/fp32/bf16 supported, fp16 explicitly rejected; no hidden dtype promotion.
-
-Known limitations are disclosed in `docs/known-limitations.md` (e.g. reference implementation is 3.7–7.5× native on the P2 baseline — optimization is P4; double-backward unsupported for the soft-target op).
+Known limitations are disclosed in `docs/known-limitations.md` (e.g. pure-Python ops are 2.9–7.9× native on measured CPU workloads; double-backward is unsupported for `soft_target_cross_entropy`).
 
 ## The two bugs being fixed (paper-verified)
 
@@ -65,19 +70,7 @@ Known limitations are disclosed in `docs/known-limitations.md` (e.g. reference i
 
 The fixes compute everything in log space (`log1p`/`expm1`/softplus, max excluded from the log-sum-exp) with zero-sum gradients **by construction**, in the input's native precision — no fp64 upcasting.
 
-## Public API (v0.1.0)
-
-```python
-import robustsoftmax as rs
-
-p  = rs.softmax(z, dim=-1, mask=None)
-lp = rs.log_softmax(z, dim=-1, mask=None)
-loss = rs.cross_entropy(logits, labels, reduction="mean")            # integer targets
-loss = rs.soft_target_cross_entropy(student_logits, teacher_logits,  # teacher LOGITS
-                                    temperature=1.0, reduction="mean")
-```
-
-Design guarantees (to be enforced by tests): zero-sum hard-target gradients; exact-zero soft-target gradient at identical logits; no NaN gradients for masked −inf inputs (the paper's erratum case); explicit errors for degenerate inputs (all-masked rows, +inf/NaN); no hidden dtype promotion.
+Design guarantees (enforced by tests): zero-sum hard-target gradients; exact-zero soft-target gradient at identical logits; no NaN gradients for masked −inf inputs (the paper's erratum case); explicit errors for degenerate inputs (all-masked rows, +inf/NaN, empty class dims, non-integer dims); no hidden dtype promotion.
 
 ## Documentation
 
@@ -97,6 +90,6 @@ Design guarantees (to be enforced by tests): zero-sum hard-target gradients; exa
 
 ## Attribution & honesty
 
-RobustSoftmax implements the numerical fixes introduced by Barron, Gnanapragasam & Tschannen (arXiv:2610.31642), building on Prieto et al.'s (ICLR 2025) identification of softmax collapse and on the numerical-analysis lineage of accurate log-sum-exp computation (Blanchard, Higham & Higham 2021, doi:10.1093/imanum/draa038). **We make no claim of algorithmic novelty**: the exclude-max, `log1p` normalizer appears in that 2021 work and in a concurrent follow-up (Maaz, arXiv:2610.36427), and our soft-target path follows Barron et al.'s cancellation-free gradient. **This is not the first implementation**: a draft PyTorch-core PR (pytorch/pytorch#202049, hard-target only), `softmax1p` (collapse-only), `barron-softmax-fix` (both bugs, prototype), and Maaz's `softmax-fix` (both bugs, torch+JAX) already exist, and Liger-Kernel PR #1555 is open. RobustSoftmax's contribution is *engineering completeness*: one maintained PyTorch package fixing **both** failure modes across the standard entry points, with a binding 31-case numerical contract, masking semantics with defined degenerate-row behavior (explicit errors, never silent NaN), property/adversarial test suites, per-backend measured cliffs, and torch.compile parity verification — see `docs/implementation-research.md` §8 for the full comparison.
+BeSure implements the numerical fixes introduced by Barron, Gnanapragasam & Tschannen (arXiv:2610.31642), building on Prieto et al.'s (ICLR 2025) identification of softmax collapse and on the numerical-analysis lineage of accurate log-sum-exp computation (Blanchard, Higham & Higham 2021, doi:10.1093/imanum/draa038). **We make no claim of algorithmic novelty**: the exclude-max, `log1p` normalizer appears in that 2021 work and in a concurrent follow-up (Maaz, arXiv:2610.36427), and our soft-target path follows Barron et al.'s cancellation-free gradient. **This is not the first implementation**: a draft PyTorch-core PR (pytorch/pytorch#202049, hard-target only), `softmax1p` (collapse-only), `barron-softmax-fix` (both bugs, prototype), and Maaz's `softmax-fix` (both bugs, torch+JAX) already exist, and Liger-Kernel PR #1555 is open. BeSure's contribution is *engineering completeness*: one maintained PyTorch package fixing **both** failure modes across the standard entry points, with a binding 31-case numerical contract, masking semantics with defined degenerate-row behavior (explicit errors, never silent NaN), property/adversarial test suites, per-backend measured cliffs, and torch.compile parity verification — see `docs/implementation-research.md` §8 for the full comparison.
 
 Paper: [arXiv:2610.31642](https://arxiv.org/abs/2610.31642) (local copy: `papers/arXiv-2610.31642v3.pdf`).

@@ -10,6 +10,7 @@ zero-sum gradients hold structurally (derivation in docs/mathematical-foundation
 import torch
 
 from .numerics import (
+    _is_compiling,
     check_all_neg_inf_rows,
     check_class_dim,
     check_float,
@@ -23,7 +24,7 @@ from .numerics import (
 __all__ = ["softmax", "log_softmax", "cross_entropy"]
 
 
-def log_softmax(z, dim=-1, mask=None):
+def log_softmax(z, dim=-1, mask=None, validate=True):
     """Numerically robust log-softmax (paper Eq 5).
 
     Args:
@@ -31,6 +32,8 @@ def log_softmax(z, dim=-1, mask=None):
         dim: class dimension (negative allowed).
         mask: optional boolean tensor broadcastable to ``z``; True = valid,
             False = excluded (treated as -inf: probability 0, gradient 0).
+        validate: if True (default), eagerly reject NaN/+inf and all-(-inf) rows.
+            Set False in compiled/GPU hot paths to avoid host-device syncs.
 
     Returns:
         Log-probabilities with the same shape and dtype as ``z``. The argmax
@@ -41,41 +44,46 @@ def log_softmax(z, dim=-1, mask=None):
         ValueError: NaN or +inf in ``z``; a row where every entry is -inf
             (including via masking).
         NotImplementedError: unsupported dtype (e.g. float16).
-        TypeError: non-floating input or non-boolean mask.
+        TypeError: non-floating input, non-integer dim, or non-boolean mask.
 
     Example:
-        >>> import torch, robustsoftmax as rs
+        >>> import torch, besure as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0])          # margin 17.3 > fp32 cliff
         >>> rs.log_softmax(z)                            # doctest: +ELLIPSIS
         tensor([-3.04...e-08, -1.8...e+01, -1.8...e+01])
     """
     d = normalize_dim(dim, z.dim())
-    validate_logits(z, "logits")
+    do_val = validate and not _is_compiling()
+    if do_val:
+        validate_logits(z, "logits")
+    else:
+        check_float(z, "logits")
     check_class_dim(z, d)
     if mask is not None:
         m = check_mask(mask, z, "mask")
         z_work = torch.where(m, z, torch.full_like(z, float("-inf")))
     else:
         z_work = z
-    check_all_neg_inf_rows(z_work, d)
+    if do_val:
+        check_all_neg_inf_rows(z_work, d)
     return log_softmax_core(z_work, d)
 
 
-def softmax(z, dim=-1, mask=None):
+def softmax(z, dim=-1, mask=None, validate=True):
     """Numerically robust softmax: ``exp(log_softmax(z))`` (the paper's definition).
 
     Same args/behavior/exceptions as :func:`log_softmax`; probabilities are
     non-negative and sum to 1 over valid positions (within fp tolerance).
 
     Example:
-        >>> import torch, robustsoftmax as rs
+        >>> import torch, besure as rs
         >>> rs.softmax(torch.tensor([9.0, -9.0, -9.0]))  # doctest: +ELLIPSIS
         tensor([1.0..., 1.52...e-08, 1.52...e-08])
     """
-    return torch.exp(log_softmax(z, dim=dim, mask=mask))
+    return torch.exp(log_softmax(z, dim=dim, mask=mask, validate=validate))
 
 
-def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
+def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None, validate=True):
     """Hard-target cross-entropy with target-gradient preservation (paper Eqs 6-7).
 
     Loss for one row: ``L = b + log1p(s_b + expm1(-b))`` where the target slot is
@@ -97,6 +105,8 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
             (over contributing rows; zero valid rows raise).
         mask: optional boolean tensor broadcastable to the per-row loss shape
             (logits shape without ``dim``); True = row contributes.
+        validate: if True (default), eagerly validate input values, target bounds,
+            and -inf targets. Set False in compiled/GPU hot paths to avoid syncs.
 
     Returns:
         Scalar (reduction 'sum'/'mean') or per-row tensor ('none'), same dtype.
@@ -104,16 +114,20 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
     Raises:
         ValueError: NaN/+inf in logits; -inf target logit; target index out of
             range; shape mismatch; bad reduction; 'mean' over zero valid rows.
-        NotImplementedError / TypeError: unsupported dtypes.
+        NotImplementedError / TypeError: unsupported dtypes or non-integer dim.
 
     Example:
-        >>> import torch, robustsoftmax as rs
+        >>> import torch, besure as rs
         >>> z = torch.tensor([9.0, -9.0, -9.0]); t = torch.tensor(0)
         >>> rs.cross_entropy(z, t)                       # doctest: +ELLIPSIS
         tensor(3.04...e-08)
     """
     d = normalize_dim(dim, logits.dim())
-    validate_logits(logits, "logits")
+    do_val = validate and not _is_compiling()
+    if do_val:
+        validate_logits(logits, "logits")
+    else:
+        check_float(logits, "logits")
     check_class_dim(logits, d)
     if targets.dtype == torch.bool or torch.is_floating_point(targets):
         raise TypeError(f"targets must be integer class indices, got {targets.dtype}")
@@ -122,20 +136,38 @@ def cross_entropy(logits, targets, dim=-1, reduction="mean", mask=None):
         raise ValueError(f"targets shape {tuple(targets.shape)} must equal logits shape without dim {dim}: {t_shape}")
     t = targets.to(torch.int64)
     K = logits.shape[d]
-    bad = (t < 0) | (t >= K)
-    if bool(bad.any()):
-        idx = tuple(bad.nonzero()[0].tolist())
-        raise ValueError(f"target index {int(t[idx])} out of range [0, {K}) at position {idx if idx else '()'}")
+    if do_val:
+        bad = (t < 0) | (t >= K)
+        if bool(bad.any()):
+            idx = tuple(bad.nonzero()[0].tolist())
+            raise ValueError(f"target index {int(t[idx])} out of range [0, {K}) at position {idx if idx else '()'}")
     z_t = torch.take_along_dim(logits, t.unsqueeze(d), dim=d)
-    if bool((z_t == float("-inf")).any()):
-        raise ValueError("target logit is -inf: the loss is undefined for an excluded target class")
+    if do_val:
+        if bool((z_t == float("-inf")).any()):
+            raise ValueError("target logit is -inf: the loss is undefined for an excluded target class")
     # Paper Eq 6 listing: target slot exact 0, overflow-safe b-shift.
     is_t = torch.zeros_like(logits, dtype=torch.bool)
     is_t.scatter_(d, t.unsqueeze(d), True)
     zero = torch.zeros((), dtype=logits.dtype, device=logits.device)
-    shifted = torch.where(is_t, zero, logits - z_t)
-    b = torch.amax(shifted, dim=d, keepdim=True)                # >= 0 (target slot is 0)
-    s = torch.where(is_t, zero, torch.exp(shifted - b)).sum(dim=d, keepdim=True)
-    per_row = (b + torch.log1p(s + torch.expm1(-b))).squeeze(d)
+    raw_shifted = logits - z_t
+    if do_val:
+        overflow_row = torch.isposinf(raw_shifted).any(dim=d, keepdim=True)
+        shifted = torch.where(is_t | overflow_row, zero, raw_shifted)
+        b = torch.amax(shifted, dim=d, keepdim=True)            # >= 0 (target slot is 0)
+        s = torch.where(is_t, zero, torch.exp(shifted - b)).sum(dim=d, keepdim=True)
+        per_row_eq6 = (b + torch.log1p(s + torch.expm1(-b))).squeeze(d)
+        if bool(overflow_row.any()):
+            # When z_max - z_t overflows finfo.max, -log_softmax(z)_t gives exact +inf
+            # loss and exact finite zero-sum gradients without (+inf) - (+inf) = NaN.
+            lsm = log_softmax_core(logits, d)
+            per_row_fb = -torch.take_along_dim(lsm, t.unsqueeze(d), dim=d).squeeze(d)
+            per_row = torch.where(overflow_row.squeeze(d), per_row_fb, per_row_eq6)
+        else:
+            per_row = per_row_eq6
+    else:
+        shifted = torch.where(is_t, zero, raw_shifted)
+        b = torch.amax(shifted, dim=d, keepdim=True)            # >= 0 (target slot is 0)
+        s = torch.where(is_t, zero, torch.exp(shifted - b)).sum(dim=d, keepdim=True)
+        per_row = (b + torch.log1p(s + torch.expm1(-b))).squeeze(d)
     valid = None if mask is None else check_mask(mask, per_row, "mask").expand(per_row.shape)
-    return reduce_rows(per_row, reduction, valid)
+    return reduce_rows(per_row, reduction, valid, validate=validate)

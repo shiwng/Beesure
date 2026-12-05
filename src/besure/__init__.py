@@ -1,4 +1,4 @@
-"""RobustSoftmax: numerically robust softmax, log-softmax, and cross-entropy for PyTorch.
+"""BeSure: numerically robust softmax, log-softmax, and cross-entropy for PyTorch.
 
 Fixes two floating-point bugs of standard implementations (arXiv:2610.31642v3):
 Softmax Collapse (target-logit gradient rounds to 0 past a precision cliff,

@@ -2,8 +2,8 @@
 import pytest
 import torch
 
-import robustsoftmax as rs
-from robustsoftmax import cross_entropy, log_softmax, softmax, soft_target_cross_entropy
+import besure as rs
+from besure import cross_entropy, log_softmax, softmax, soft_target_cross_entropy
 
 
 def test_public_imports():

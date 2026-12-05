@@ -4,7 +4,7 @@ import math
 import pytest
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 
 def test_erratum_one_valid_rest_neg_inf():
@@ -125,12 +125,81 @@ def test_empty_batch_mean_rejected_sum_zero():
 
 
 def test_extreme_temperature_rejected():
-    # P6 audit: a denormal-small temperature overflows the division to inf/NaN AFTER
+    # P6 audit: a denormal-small temperature overflows the division to ±inf/NaN AFTER
     # the raw-input validation; the scaled logits are now re-validated and raise.
-    zT = torch.randn(3)
+    zT = torch.tensor([1.0, -1.0, 0.5])
     with pytest.raises(ValueError, match="student_logits contains NaN or [+]inf"):
         rs.soft_target_cross_entropy(zT, zT, temperature=5e-324, reduction="sum")
+    # Negative logits overflowing to -inf after dividing by tiny temperature must also raise
+    # (never silently return NaN).
+    for z_neg in (torch.tensor([-1.0, -2.0]), torch.tensor([0.0, -1.0])):
+        with pytest.raises(ValueError, match="overflowed to -inf"):
+            rs.soft_target_cross_entropy(z_neg, z_neg, temperature=1e-40, reduction="sum")
     # temperature=inf divides logits to exactly 0.0 -> uniform softmax, a finite
     # result (log K) and the T -> inf limit; no error is raised there.
     loss = rs.soft_target_cross_entropy(zT, zT, temperature=float("inf"), reduction="sum")
     assert abs(float(loss) - math.log(3.0)) < 1e-6
+
+
+def test_finite_extreme_spread_no_nan():
+    # Finite fp32 logits whose pairwise difference overflows finfo.max must never produce NaN.
+    z = torch.tensor([2e38, -2e38], dtype=torch.float32, requires_grad=True)
+    loss = rs.cross_entropy(z, torch.tensor(1))
+    assert torch.isposinf(loss)
+    g = torch.autograd.grad(loss, z)[0]
+    assert bool(torch.isfinite(g).all())
+    assert torch.allclose(g, torch.tensor([1.0, -1.0]))
+    assert float(g.sum()) == 0.0
+
+    # Tied max + extreme target
+    z_tie = torch.tensor([2e38, 2e38, -2e38], dtype=torch.float32, requires_grad=True)
+    loss_tie = rs.cross_entropy(z_tie, torch.tensor(2))
+    assert torch.isposinf(loss_tie)
+    g_tie = torch.autograd.grad(loss_tie, z_tie)[0]
+    assert bool(torch.isfinite(g_tie).all())
+    assert torch.allclose(g_tie, torch.tensor([0.5, 0.5, -1.0]))
+
+    # Teacher gradient on extreme spread must remain finite (no 0*inf or (-inf)+(+inf) NaN)
+    zS = torch.tensor([2e38, -2e38], dtype=torch.float32)
+    zT = torch.tensor([-2e38, 2e38], dtype=torch.float32, requires_grad=True)
+    loss_s = rs.soft_target_cross_entropy(zS, zT, reduction="sum")
+    gT = torch.autograd.grad(loss_s, zT)[0]
+    assert bool(torch.isfinite(gT).all())
+
+
+def test_masked_row_inf_loss_does_not_poison_batch():
+    # Masked-out row with inf loss must contribute 0.0 (via torch.where), not inf * 0 = NaN.
+    zS = torch.tensor([[2e38, -2e38], [1.0, 2.0]], dtype=torch.float32, requires_grad=True)
+    zT = torch.tensor([[-2e38, 2e38], [1.0, 2.0]], dtype=torch.float32)
+    mask = torch.tensor([False, True])
+    loss = rs.soft_target_cross_entropy(zS, zT, reduction="mean", mask=mask)
+    assert bool(torch.isfinite(loss))
+    g = torch.autograd.grad(loss, zS)[0]
+    assert bool(torch.isfinite(g).all())
+    assert float(g[0].abs().sum()) == 0.0
+
+
+def test_non_integer_dim_rejected():
+    z = torch.randn(2, 3)
+    t = torch.tensor([0, 1])
+    for bad_dim in (0.5, True, False, "0"):
+        with pytest.raises(TypeError, match="dim must be an integer"):
+            rs.softmax(z, dim=bad_dim)
+        with pytest.raises(TypeError, match="dim must be an integer"):
+            rs.log_softmax(z, dim=bad_dim)
+        with pytest.raises(TypeError, match="dim must be an integer"):
+            rs.cross_entropy(z, t, dim=bad_dim)
+        with pytest.raises(TypeError, match="dim must be an integer"):
+            rs.soft_target_cross_entropy(z, z, dim=bad_dim)
+
+
+def test_validate_false_matches_default():
+    z = torch.tensor([[9.0, -9.0, -9.0], [1.0, 2.0, 3.0]])
+    t = torch.tensor([0, 2])
+    assert torch.equal(rs.log_softmax(z, validate=False), rs.log_softmax(z, validate=True))
+    assert torch.equal(rs.softmax(z, validate=False), rs.softmax(z, validate=True))
+    assert torch.equal(rs.cross_entropy(z, t, validate=False), rs.cross_entropy(z, t, validate=True))
+    assert torch.equal(
+        rs.soft_target_cross_entropy(z, z, validate=False),
+        rs.soft_target_cross_entropy(z, z, validate=True),
+    )

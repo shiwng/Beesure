@@ -23,7 +23,7 @@ import math
 
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 K = 2
 D = 30          # input dim; ||x|| ~ 30 so logits can reach cliff-scale magnitudes
@@ -81,6 +81,8 @@ def main():
         for r in rows:
             all_rows.append({"config": label.strip(), **r})
     out = "benchmarks/results/optimizer_interaction.csv"
+    import os
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["config", "step", "margin", "loss", "grad_t"])
         w.writeheader()

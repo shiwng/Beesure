@@ -1,16 +1,22 @@
-"""Shared numerical primitives and validation for RobustSoftmax.
+"""Shared numerical primitives and validation for BeSure.
 
 The stability rules follow the paper's erratum (arXiv:2610.31642v3, p.9):
 log1p(s), never softplus(log s) or log(1+s); the argmax/target slot is an
 exact constant 0, so zero-sum gradients hold structurally; NaN/+inf inputs
-and all-(−inf) rows are rejected up front.
+and all-(-inf) rows are rejected up front.
 """
+import operator
+
 import torch
 import torch.nn.functional as F
 
 __all__ = []
 
 SUPPORTED_FLOAT_DTYPES = (torch.float64, torch.float32, torch.bfloat16)
+
+
+def _is_compiling():
+    return hasattr(torch, "compiler") and torch.compiler.is_compiling()
 
 
 def check_float(z, name):
@@ -37,6 +43,12 @@ def validate_logits(z, name):
 
 
 def normalize_dim(dim, rank):
+    if isinstance(dim, bool):
+        raise TypeError(f"dim must be an integer, got bool ({dim!r})")
+    try:
+        dim = operator.index(dim)
+    except TypeError as e:
+        raise TypeError(f"dim must be an integer, got {type(dim).__name__} ({dim!r})") from e
     d = dim + rank if dim < 0 else dim
     if not (0 <= d < rank):
         raise ValueError(f"dim={dim} is out of range for a rank-{rank} tensor")
@@ -80,24 +92,30 @@ def check_all_neg_inf_rows(z, dim, name="logits"):
         )
 
 
-def reduce_rows(per_row, reduction, valid):
+def reduce_rows(per_row, reduction, valid, validate=True):
     """Reduction over per-row losses. valid: bool tensor broadcastable to per_row, or None.
 
-    'mean' over zero valid rows raises (undefined); 'sum' over zero rows is 0.
+    Uses torch.where instead of multiplication so inf * 0.0 on masked rows never
+    produces NaN. 'mean' over zero valid rows raises when validate=True (undefined);
+    'sum' over zero rows is 0.
     """
+    zero = torch.zeros((), dtype=per_row.dtype, device=per_row.device)
+    masked = per_row if valid is None else torch.where(valid, per_row, zero)
     if reduction == "none":
-        return per_row if valid is None else per_row * valid.to(per_row.dtype)
+        return masked
     if reduction == "sum":
-        return per_row.sum() if valid is None else (per_row * valid.to(per_row.dtype)).sum()
+        return masked.sum()
     if reduction == "mean":
         if valid is None:
             if per_row.numel() == 0:
                 raise ValueError("reduction='mean' over zero rows is undefined; use reduction='sum' (which gives 0)")
             return per_row.mean()
-        n = int(valid.sum())
-        if n == 0:
-            raise ValueError("reduction='mean' with zero valid rows is undefined; use reduction='sum' (which gives 0)")
-        return (per_row * valid.to(per_row.dtype)).sum() / n
+        if validate and not _is_compiling():
+            n = int(valid.sum())
+            if n == 0:
+                raise ValueError("reduction='mean' with zero valid rows is undefined; use reduction='sum' (which gives 0)")
+            return masked.sum() / n
+        return masked.sum() / valid.sum().to(per_row.dtype)
     raise ValueError(f"reduction must be one of 'none', 'sum', 'mean'; got {reduction!r}")
 
 

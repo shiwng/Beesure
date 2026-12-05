@@ -1,7 +1,7 @@
 """Integration: ordinary training loops with the robust ops (mission §1.9)."""
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 
 def test_classification_training_loop():

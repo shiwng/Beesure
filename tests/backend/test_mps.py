@@ -8,7 +8,7 @@ device or dtype conversion happens anywhere; device propagation is asserted.
 import pytest
 import torch
 
-import robustsoftmax as rs
+import besure as rs
 
 MPS = torch.backends.mps.is_available()
 REASON = "MPS not available on this machine"
