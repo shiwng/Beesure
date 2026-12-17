@@ -75,7 +75,7 @@ $$
 p_i-q_i=q_i\operatorname{expm1}(d_i-\alpha).
 $$
 
-The custom backward uses the centered logit difference and log-space normalization from [Eq. 9 of the paper](https://arxiv.org/abs/2610.31642). That preserves small differences without subtracting two rounded probability vectors. Equal logits give an exactly zero student gradient. In mixed native computation paths, independently rounded quantities can disagree even at equality; identical computation on both sides would cancel.
+The custom backward uses the centered logit difference and log-space normalization from Eq. 9 of the paper. That preserves small differences without subtracting two rounded probability vectors. Equal logits give an exactly zero student gradient. In mixed native computation paths, independently rounded quantities can disagree even at equality; identical computation on both sides would cancel.
 
 
 ## Quickstart
@@ -129,6 +129,4 @@ python -m pytest -q
 
 CI covers Ubuntu, macOS and Windows with Python 3.10–3.13. See the [math notes](docs/mathematical-foundations.md), [API contract](docs/api-contract.md), [edge cases](docs/edge-case-matrix.md), [known limits](docs/known-limitations.md), and [changelog](CHANGELOG.md).
 
-## Credits
-
-An implementation of the fixes by Barron, Gnanapragasam and Tschannen in [A Fix for Softmax and Cross-Entropy](https://arxiv.org/abs/2610.31642). See the [implementation notes](docs/implementation-research.md) for related work.
+[Paper: A Fix for Softmax and Cross-Entropy (arXiv)](https://arxiv.org/abs/2610.31642)
