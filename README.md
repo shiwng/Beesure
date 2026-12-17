@@ -24,42 +24,59 @@ pip install git+https://github.com/shiwng/Beesure.git
 
 That clones this repository and installs the package from it. The only runtime dependency is PyTorch. Python 3.10 or newer is required.
 
-## The problem
+## 1. The gradient
 
-Standard softmax and cross-entropy lose information in floating point at large margins, and the loss of information breaks gradients in a specific way.
+![Logits to softmax to cross-entropy, with p minus q on the backward pass](docs/assets/readme-backward.svg)
 
-When one logit leads the rest by more than a precision cliff (about 16.6 nats in fp32, about 36.7 nats in fp64), the usual formulation rounds the target logit's gradient to exactly 0 while the other gradients stay nonzero. The gradient no longer sums to zero. Adaptive optimizers such as Adam read that broken gradient through their second-moment estimates, and the paper behind Beesure ties this pattern to loss spikes during training.
+For one example, let $z$ be the logits and $q$ the target distribution, with $\sum_i q_i=1$.
 
-Distillation has a second failure. The soft-target gradient is usually computed as `softmax(student) - softmax(teacher)`. Subtracting two separately rounded probability vectors throws away the small difference between the student and teacher logits. The result is a nonzero gradient even when student and teacher logits are identical, so a student that starts equal to its teacher drifts away from it for no reason.
+$$
+\begin{aligned}
+p_i&=\frac{\exp(z_i)}{\sum_j\exp(z_j)},\\
+L(z,q)&=-\sum_i q_i\log p_i
+       =\log\sum_j\exp(z_j)-\sum_i q_i z_i,\\
+\frac{\partial L}{\partial z_i}&=p_i-q_i,
+&\qquad\sum_i\frac{\partial L}{\partial z_i}&=0.
+\end{aligned}
+$$
 
-<p align="center">
-  <img src="docs/assets/precision-cliff.svg" alt="Chart of cross-entropy loss against target margin. The native PyTorch line drops to exactly 0.0 at the fp32 cliff. The Beesure line keeps tracking the true loss." width="860">
-</p>
+## 2. Softmax collapse
 
-The chart was measured in fp32 with four classes. At a margin of 18 nats the native loss is 0.0 and the Beesure loss is 1.523e-08. Regenerate it with `python benchmarks/precision_cliff_chart.py`.
+Let $t$ be the target class. After shifting by $z_t$, set $r=\sum_{j\ne t}\exp(z_j-z_t)$. If $1+r$ rounds to $1$, the usual target gradient $p_t-1$ can become zero while the other classes still have nonzero gradients.
 
-## What Beesure changes
+$$
+L=\log(1+r)=\operatorname{log1p}(r),\qquad
+g_t=-\frac{r}{1+r},\qquad
+g_j=\frac{\exp(z_j-z_t)}{1+r}\quad(j\ne t).
+$$
 
-Beesure is a drop-in replacement for the four operations. Shapes, dtypes and devices stay as you pass them. There is no hidden promotion to fp64.
+Beesure's shared normalizer excludes the maximum term from the exponential sum and uses `log1p`. It keeps the small tail rather than recovering it by subtracting from a rounded $1$. The gradients sum to zero in exact arithmetic and agree up to floating-point rounding in practice.
 
-| Case | Native PyTorch | Beesure |
-|---|---|---|
-| Loss at logits `[9, -9, -9]`, target 0 | `0.0` | `3.046e-08` |
-| Student gradient at identical student and teacher logits | nonzero rounding noise | exactly `0` |
+![A solid curve decays smoothly through the epsilon scale; the dashed fp32 model falls to zero at the precision cliff](docs/assets/readme-adam-cliff.svg)
 
-The hard-target path keeps the target or argmax slot as an exact constant 0 and puts the rest of the sum inside `log1p`. The value `1 + exp(-margin)` never gets formed, so nothing rounds to 1 and then to a zero gradient. Gradients sum to zero over the class dimension by construction, at any margin the dtype can represent.
+*Figure 2. Analytic illustration, not a training benchmark.* For a two-class margin $m$, the stable target-gradient magnitude is $|g_t|=e^{-m}/(1+e^{-m})$. The dashed curve rounds the normalizer in fp32, then computes the modeled gradient. At the rounding cliff, that gradient is already zero even though the stable normalized step is still substantial.
 
-The soft-target path computes the student gradient in log space from the logit difference `student - teacher`, following Eq. 9 of the paper. It never subtracts two probability vectors that are nearly equal. Identical logits therefore give an exactly zero student gradient.
+$$
+c_b=b\ln 2,\qquad
+(c_8,c_{24},c_{53})\approx(5.55,16.64,36.74),\qquad
+\frac{|g_t|}{|g_t|+\epsilon}.
+$$
 
-## Features
+Here $b$ counts significand bits for bf16, fp32, or fp64. The normalization shown is Adam's steady-gradient factor, without learning rate or weight decay. Multiple competing logits can shift the margin at which collapse occurs.
 
-- `softmax`, `log_softmax` and `cross_entropy` use the collapse fix from Eqs. 5 to 7 of the paper.
-- `soft_target_cross_entropy` takes student and teacher logits and uses the cancellation fix from Eq. 9, with an exact teacher gradient.
-- Masks are supported on all four operations. `-inf` entries act as excluded classes in the softmax family.
-- Invalid inputs fail with a clear error instead of a silent NaN. That covers NaN and `+inf` logits, rows where every entry is `-inf`, a `-inf` target logit, empty class dimensions, and targets outside the class range.
-- fp64, fp32 and bf16 are supported in the input dtype. fp16 is rejected on purpose, because differences at the 1e-8 scale quantize to zero in fp16.
-- `validate=False` skips the eager checks for compiled or GPU hot paths, where those checks would force a device sync.
-- The package is three files plus the public `__init__.py`. Runtime dependency: PyTorch only.
+For actual PyTorch measurements, see the [precision-cliff benchmark](benchmarks/precision_cliff_chart.py) and [numerical results](docs/numerical-behavior.md).
+
+## 3. Softmax cancellation
+
+For student logits $s$ and teacher logits $u$, write $q=\operatorname{softmax}(u)$ and $d=s-u$. At unit temperature:
+
+$$
+\alpha=\log\sum_j q_j e^{d_j},\qquad
+p_i-q_i=q_i\operatorname{expm1}(d_i-\alpha).
+$$
+
+The custom backward uses the centered logit difference and log-space normalization from [Eq. 9 of the paper](https://arxiv.org/abs/2610.31642). That preserves small differences without subtracting two rounded probability vectors. Equal logits give an exactly zero student gradient. In mixed native computation paths, independently rounded quantities can disagree even at equality; identical computation on both sides would cancel.
+
 
 ## Quickstart
 
@@ -67,7 +84,7 @@ The soft-target path computes the student gradient in log space from the logit d
 import torch
 import beesure as rs
 
-z = torch.tensor([9.0, -9.0, -9.0])            # target class ahead by about 17 nats
+z = torch.tensor([9.0, -9.0, -9.0])            # target class ahead by 18 nats
 
 p = rs.softmax(z)                               # [1.0000e+00, 1.5230e-08, 1.5230e-08]
 lp = rs.log_softmax(z)                          # target log-prob -3.046e-08 (native: exactly 0.0)
@@ -77,10 +94,10 @@ loss = rs.cross_entropy(z, torch.tensor(0))     # 3.046e-08 (native: exactly 0.0
 zT = torch.tensor([2.0, 1.0, 0.0])
 zS = zT.clone().requires_grad_(True)
 g = torch.autograd.grad(rs.soft_target_cross_entropy(zS, zT, reduction="sum"), zS)[0]
-assert (g == 0).all()                           # native: nonzero noise
+assert (g == 0).all()                           # zero student gradient at equality
 ```
 
-The public API is small enough to list in full:
+Public API:
 
 ```python
 import beesure as rs
@@ -95,38 +112,14 @@ loss = rs.soft_target_cross_entropy(
 
 Examples for classification, extreme margins, distillation and optimizer interaction live in `examples/`. Run them from a checkout with `python examples/extrememargins.py` and similar paths.
 
-## How it works
-
-1. `numerics.py` checks the inputs, normalizes masks, and holds `log_softmax_core`, the shared computation behind both paths. The argmax slot enters that core as an exact constant 0, and the remaining exponentials pass through `log1p`. You can read the derivation in `docs/mathematical-foundations.md`.
-2. `hardtarget.py` builds `softmax`, `log_softmax` and `cross_entropy` on that core. Ordinary autograd handles the backward pass, because the zero-sum property already holds in the forward formulation.
-3. `softtarget.py` wraps the soft-target loss in a custom `torch.autograd.Function`. The forward value is the plain soft-target loss. The backward pass substitutes the Eq. 9 student gradient, computed under `no_grad` from the centered logit difference, plus the exact teacher gradient.
-
-## Architecture
-
-<p align="center">
-  <img src="docs/diagrams/architecture.svg" alt="Beesure architecture diagram. Logits pass through validation in numerics.py, then into hardtarget.py or softtarget.py, and out as a loss whose gradients sum to zero." width="100%">
-</p>
-
-The diagram source is `docs/diagrams/architecture.html`, drawn with [diagram-design](https://github.com/cathrynlavery/diagram-design) in its dark editorial style on a black background. The design contract behind the code is in `docs/architecture.md`: correctness first, no backend registry, no configuration system, CPU first.
-
 ## Support and limits
 
-| | CPU | MPS (Apple Silicon) | CUDA |
-|---|---|---|---|
-| fp64 | tested | rejected by torch | not tested locally |
-| fp32 and bf16 | tested | tested | not tested locally |
-| fp16 | rejected by policy | rejected | rejected |
-
-CI runs the test suite on Ubuntu, macOS and Windows with Python 3.10 to 3.13. The implementation is pure Python over torch operations, so it runs anywhere torch does.
-
-Known limits, stated plainly:
-
-- Beesure is slower than native torch. Measured CPU workloads ran 2.9 to 7.9 times slower in the project's benchmarks. Correctness is the trade being made.
-- Past exponent underflow (fp32 margins above about 104 nats on the measured ARM CPU) even the fixed form returns an exact 0. The loss there is below what the dtype can hold.
-- Double backward is not supported for `soft_target_cross_entropy`. The custom backward fails loudly instead of returning a wrong second derivative.
-- `soft_target_cross_entropy` requires finite logits in this version. Use the row mask to exclude rows you do not want.
-
-The full list is in `docs/known-limitations.md`.
+- PyTorch only. Supports fp64, fp32 and bf16 without an fp64 promotion. fp16 is rejected by policy.
+- CPU and MPS are tested where the dtype is available; MPS does not support fp64. CUDA is not tested locally.
+- All four operations accept masks. The softmax family supports excluded logits at −∞. The soft-target path requires finite logits; its mask excludes rows.
+- Validation rejects invalid inputs. Use `validate=False` to avoid eager checks in compiled or GPU hot paths.
+- Single backward only for soft-target cross-entropy. No implementation can recover a value once it underflows in the input dtype.
+- In the project's CPU benchmarks, Beesure was 2.9–7.9× slower than native PyTorch.
 
 ## Tests
 
@@ -134,23 +127,8 @@ The full list is in `docs/known-limitations.md`.
 python -m pytest -q
 ```
 
-CI runs the same suite with warnings treated as errors and with doctests included. The suite covers the numerical contracts in `docs/edge-case-matrix.md`, adversarial margins around each dtype cliff, the distillation equality case, and the MPS backend.
-
-## Documentation
-
-| Doc | What it covers |
-|---|---|
-| [docs/mathematical-foundations.md](docs/mathematical-foundations.md) | Derivations of both fixes, with verification results |
-| [docs/numerical-behavior.md](docs/numerical-behavior.md) | Measured behavior at the cliffs and in dead rows |
-| [docs/edge-case-matrix.md](docs/edge-case-matrix.md) | The binding contract for edge cases, 31 cases |
-| [docs/api-contract.md](docs/api-contract.md) | Argument, mask and reduction rules for each operation |
-| [docs/known-limitations.md](docs/known-limitations.md) | Limits and unsupported cases |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
+CI covers Ubuntu, macOS and Windows with Python 3.10–3.13. See the [math notes](docs/mathematical-foundations.md), [API contract](docs/api-contract.md), [edge cases](docs/edge-case-matrix.md), [known limits](docs/known-limitations.md), and [changelog](CHANGELOG.md).
 
 ## Credits
 
-Beesure implements the numerical fixes from Barron, Gnanapragasam and Tschannen, "A Fix for Softmax and Cross-Entropy" (arXiv:2610.31642). Prieto et al. (ICLR 2025) identified softmax collapse, and Blanchard, Higham and Higham (2021) published an accurate log-sum-exp formulation that the exclude-max `log1p` normalizer also appears in.
-
-This package claims no algorithmic novelty, and it is not the first implementation of these fixes. A draft PyTorch core PR, `softmax1p`, `barron-softmax-fix`, Maaz's `softmax-fix`, and a Liger-Kernel PR cover parts of the same ground. What Beesure adds is a single maintained package that fixes both failure modes across the standard entry points, with masking semantics, a tested edge-case contract, and measured behavior per dtype and backend. `docs/implementation-research.md` compares the existing implementations.
-
-Paper: [arXiv:2610.31642](https://arxiv.org/abs/2610.31642)
+An implementation of the fixes by Barron, Gnanapragasam and Tschannen in [A Fix for Softmax and Cross-Entropy](https://arxiv.org/abs/2610.31642). See the [implementation notes](docs/implementation-research.md) for related work.
