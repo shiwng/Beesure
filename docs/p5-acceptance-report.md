@@ -21,7 +21,7 @@ Date: 2026-11-11 · Auditor: independent release-audit agent (P5-M15) + orchestr
 | Performance claims | PASS (scoped) | P4 evidence cited with exact workloads/environment; slower-than-native disclosed; attribution corrected (OPT-1 ≈2.1× of the 4.12×) |
 | Flagship probes (rebuilt wheel) | PASS | (a) dead-row equality exactly [0,0,0]; (b) hard-CE sum bitwise 0.0; (c) fp16/+inf contracts fire |
 | Hygiene | PASS (one item fixed) | Personal-path log untracked + gitignored; no credentials; clean tree at `8cce500` |
-| **LICENSE** | **BLOCKED (owner)** | No LICENSE file; no license metadata — deliberate per mission M2; documented in PROJECT_STATUS.md Known-blockers |
+| **LICENSE** | **BLOCKED (owner)** | No LICENSE file; no license metadata — deliberate per mission M2; documented in PROJECT-STATUS.md Known-blockers |
 | Security audit (P6) | NOT PERFORMED | Separate phase by design — the release must not claim it |
 
 ## Publication steps (owner actions, in order)

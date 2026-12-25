@@ -45,7 +45,7 @@ $$
 Let $t$ be the target class. After shifting by $z_t$, set $r=\sum_{j\ne t}\exp(z_j-z_t)$. If $1+r$ rounds to $1$, the usual target gradient $p_t-1$ can become zero while the other classes still have nonzero gradients.
 
 $$
-L=\log(1+r)=\operatorname{log1p}(r),\qquad
+L=\log(1+r)=\mathrm{log1p}(r),\qquad
 g_t=-\frac{r}{1+r},\qquad
 g_j=\frac{\exp(z_j-z_t)}{1+r}\quad(j\ne t).
 $$
@@ -68,11 +68,11 @@ For actual PyTorch measurements, see the [precision-cliff benchmark](benchmarks/
 
 ## 3. Softmax cancellation
 
-For student logits $s$ and teacher logits $u$, write $q=\operatorname{softmax}(u)$ and $d=s-u$. At unit temperature:
+For student logits $s$ and teacher logits $u$, write $q=\mathrm{softmax}(u)$ and $d=s-u$. At unit temperature:
 
 $$
 \alpha=\log\sum_j q_j e^{d_j},\qquad
-p_i-q_i=q_i\operatorname{expm1}(d_i-\alpha).
+p_i-q_i=q_i\mathrm{expm1}(d_i-\alpha).
 $$
 
 The custom backward uses the centered logit difference and log-space normalization from Eq. 9 of the paper. That preserves small differences without subtracting two rounded probability vectors. Equal logits give an exactly zero student gradient. In mixed native computation paths, independently rounded quantities can disagree even at equality; identical computation on both sides would cancel.

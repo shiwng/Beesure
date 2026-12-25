@@ -5,7 +5,7 @@ Date: 2026-11-11 · Verdict: **ISSUES FOUND** (core quantitative claims all veri
 1. **HIGH — mathematical-foundations §3 chain rule algebra wrong** (denominator kept `1+s+e^{−b}` though `log1p`'s 1 is consumed by `expm1(−b)`; checked step was false even though conclusion true; auditor verified numerically: doc expr 0.8446 vs true 0.7311 at b=1,s=1). FIXED: §3 rewritten with s_b including the j=a e^0=1 term, ds_b/dz_a = −(s_b−1), denominator (s_b + e^{−b}); now backed by real autodiff (verify_ce_grad_torch.py: 4.4e-16 over 500 draws, 439 target-not-max).
 2. LOW — §1 cliff parenthetical backwards ("at e^{-m}=u the sum is representable" — actually ties-to-even rounds it to 1.0). FIXED.
 3. LOW — §6 equilibrium gloss: neglected λ|θ| factor pushes m* ABOVE log(1/ε) under its own assumption, so observed below-prediction offsets aren't explained by it. FIXED (scale-not-exact-value framing in both docs).
-4. MED — PROJECT_STATUS self-contradiction on torch (env section stale vs R3/R4). FIXED (env line, date, blockers, multi-agent table).
+4. MED — PROJECT-STATUS.md self-contradiction on torch (env section stale vs R3/R4). FIXED (env line, date, blockers, multi-agent table).
 5. LOW — stale status lines (RISK-001/002 "pending autodiff", §5 "must be pinned") predated the Nov-11 torch scripts. FIXED.
 6. LOW — failure-analysis §2 std-grad values numpy-port-specific (torch gives different low-order digits). FIXED with path-dependence caveat.
 7. LOW — RISK-005 garbled sentence. FIXED.

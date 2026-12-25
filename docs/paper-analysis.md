@@ -7,7 +7,7 @@
 
 ## Reading record (honest accounting)
 
-No wall-clock timer was kept in this session; progress is tracked by completed activities, per the P1 mission mandate (project instruction; see PROJECT_STATUS.md for the milestone framework).
+No wall-clock timer was kept in this session; progress is tracked by completed activities, per the P1 mission mandate (project instruction; see PROJECT-STATUS.md for the milestone framework).
 
 | Activity | Status |
 |---|---|

@@ -3,7 +3,7 @@
 Five engineering phases + independent security audit (mission §14). Status markers: NOT STARTED / IN PROGRESS / VERIFIED (evidence required).
 
 ## P1 — Research & Architecture (CURRENT — this delivery)
-- [x] R0 environment/repo audit (VERIFIED: docs + PROJECT_STATUS.md)
+- [x] R0 environment/repo audit (VERIFIED: docs + PROJECT-STATUS.md)
 - [x] R1 paper reading, all 10 pages, 13/13 checklist (VERIFIED: paper-analysis.md)
 - [x] R2 math verification, 29/29 checks (VERIFIED: mathematical-foundations.md + research/verification/)
 - [x] R3 erratum mechanism analysis + RISK-001 (VERIFIED: numerical-failure-analysis.md; autodiff repro pending agent)

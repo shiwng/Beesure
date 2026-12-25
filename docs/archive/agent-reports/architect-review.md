@@ -15,7 +15,7 @@ Date: 2026-11-11 · Verdict: **APPROVED WITH CHANGES** — direction/API/math so
 - RISK-009: no import-time probing; optional explicit capability check — risk register updated.
 - functional.py dropped (YAGNI; exports via __init__.py).
 - temperature validation specified (positive scalar, one division in input dtype).
-- PROJECT_STATUS.md env/multi-agent staleness — synced.
+- PROJECT-STATUS.md env/multi-agent staleness — synced.
 
 ## Open questions for P2 (resolved into docs/p2-handoff.md "P2-start decisions")
 Row-10 skip policy (rec: error-only v0) · fp16 support-or-reject at P2 start (rec: reject v0) · mean denominator under masking (from mask-shape spec) · torch.compile × autograd.Function composition (answered by T2.8).
